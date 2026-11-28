@@ -135,6 +135,12 @@ section{display:flex;flex-direction:column;gap:12px}
 .dia.hoje{outline:2px solid var(--accent-deep);outline-offset:-1px}
 .tempos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tempos .btn{padding:12px 6px}
+.metodos{display:flex;flex-wrap:wrap;gap:6px}
+.mt{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 12px;font:inherit;font-size:.86rem;font-weight:600}
+.mt[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.qbox{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--soft);border-radius:12px;padding:10px 12px;font-weight:600}
+.qbox input{width:72px;text-align:center;font-size:1.05rem}
+.qbox[hidden]{display:none}
 /* pizza */
 .pizza{display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:16px;align-items:center}
 .pizza svg{width:100%;height:auto;display:block}
@@ -502,22 +508,35 @@ function toast(msg,desfazer,mood){const t=$("toast");t.innerHTML=(mood?gato(mood
 const byId=id=>conteudos.find(c=>c.id===id);
 
 /* janela "quanto tempo você estudou?" -> {min,data,disc,titulo} | {apagar:true} | null */
+const METODOS=["Questões","Leitura / teoria","Resumo","Flashcards","Videoaula","Mapa mental","Outro"];
+const metTxt=s=>[s.metodo,txtQ(s)].filter(Boolean).join(" ");
 function ultimoMin(disc){const s=[...sessoes].reverse().find(x=>x.disc===disc&&x.min);return s?s.min:60}
 function perguntaTempo(o){return new Promise(res=>{const f=$("dlgForm"),hoje=hojeIso(),min=o.min??60;
   const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`;
   const T=[15,30,45,60,90,120,180];
   f.innerHTML=`<div class="dlg-h"><h2>${o.editar?"Editar estudo":"Quanto tempo você estudou?"}</h2><button type="button" class="x" data-fechar aria-label="Fechar">×</button></div>
     ${o.livre?`<fieldset><legend>O que estudou</legend><label class="f"><span>Disciplina</span><select name="disc">${config.disciplinas.map(d=>opt(d.nome,d.nome,o.disc)).join("")}</select></label>
-      <label class="f"><span>O que fez</span><input name="titulo" value="${esc(o.titulo||"Questões / flashcards")}"></label></fieldset>`
+      <label class="f"><span>O que fez</span><input name="titulo" value="${esc(o.titulo||o.metodo||"Estudo livre")}"></label></fieldset>`
       :`<p style="margin:0"><b>${esc(o.titulo)}</b><br><span class="muted small">${esc(o.disc)}</span></p>`}
+    <div class="f"><span class="small muted" style="font-weight:600">Como estudou?</span><div class="metodos">${METODOS.map(m=>`<button type="button" class="mt" data-met="${esc(m)}" aria-pressed="${m===o.metodo}">${esc(m)}</button>`).join("")}</div></div>
+    <div class="qbox" id="qBox" ${o.metodo==="Questões"?"":"hidden"}><span>Acertei</span><input type="number" min="0" max="999" name="acertos" inputmode="numeric" value="${o.acertos??""}" placeholder="7"><span>de</span><input type="number" min="0" max="999" name="total" inputmode="numeric" value="${o.total??""}" placeholder="10"><span>questões</span></div>
+    <p class="small muted" style="margin:0;font-weight:600">Quanto tempo?</p>
     <div class="tempos">${T.map(m=>`<button type="button" class="btn ${m===min?"":"ghost"}" data-min="${m}">${fmtDur(m)}</button>`).join("")}</div>
     <div class="grid2"><label class="f"><span>Ou digite (minutos)</span><input type="number" min="0" max="900" step="5" name="min" value="${o.min??""}" placeholder="ex.: 50"></label>
       <label class="f"><span>Dia</span><input type="date" name="data" value="${esc(o.data||hoje)}" max="${hoje}"></label></div>
     <div class="dlg-foot"><div>${o.editar?`<button type="button" class="btn danger sm" id="delBtn">Excluir</button>`:""}</div>
       <div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-fechar>Cancelar</button><button class="btn">Salvar</button></div></div>`;
   let feito=false;const fim=v=>{if(feito)return;feito=true;$("dlg").close();res(v)};
-  const ler=m=>{const fd=new FormData(f),d=String(fd.get("data")||hoje);return{min:Math.max(0,Math.round(+m||0)),data:d>hoje?hoje:d,disc:o.livre?String(fd.get("disc")):o.disc,titulo:o.livre?(String(fd.get("titulo")).trim()||"Questões / flashcards"):o.titulo}};
+  let metodo=o.metodo||"";
+  const ler=m=>{const fd=new FormData(f),d=String(fd.get("data")||hoje);
+    const q=metodo==="Questões",tt=q?Math.max(0,Math.round(+fd.get("total")||0)):0,ac=q&&tt?Math.min(tt,Math.max(0,Math.round(+fd.get("acertos")||0))):null;
+    return{min:Math.max(0,Math.round(+m||0)),data:d>hoje?hoje:d,disc:o.livre?String(fd.get("disc")):o.disc,titulo:o.livre?(String(fd.get("titulo")).trim()||metodo||"Estudo livre"):o.titulo,
+      metodo,acertos:ac,total:tt||null}};
   f.oninput=null;
+  f.querySelectorAll("[data-met]").forEach(b=>b.onclick=()=>{metodo=metodo===b.dataset.met?"":b.dataset.met;
+    f.querySelectorAll("[data-met]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.met===metodo));
+    $("qBox").hidden=metodo!=="Questões";if(metodo==="Questões")setTimeout(()=>f.elements.acertos.focus(),20);
+    const t=f.elements.titulo;if(t&&(!t.value||METODOS.includes(t.value)||t.value==="Questões / flashcards"))t.value=metodo||"Estudo livre"});
   f.querySelectorAll("[data-min]").forEach(b=>b.onclick=()=>fim(ler(b.dataset.min)));
   f.querySelectorAll("[data-fechar]").forEach(b=>b.onclick=()=>fim(null));
   const del=$("delBtn");if(del)del.onclick=()=>{if(del.dataset.ok!=="1"){del.dataset.ok="1";del.textContent="Toque de novo para excluir";return}fim({apagar:true})};
@@ -526,33 +545,43 @@ function perguntaTempo(o){return new Promise(res=>{const f=$("dlgForm"),hoje=hoj
   $("dlg").showModal()})}
 
 /* registra o próximo passo (1º estudo ou a revisão da vez) e guarda o tempo estudado */
+/* questões: o resultado mais recente também fica no conteúdo (campo Acertos), com o anterior guardado para desfazer */
+const txtQ=s=>s&&s.total?`${s.acertos??0}/${s.total} (${Math.round((s.acertos||0)/s.total*100)}%)`:"";
+function aplicaQuestoes(c,s){if(!c||!s.total)return false;s.antAc=c.acertos||"";s.antQd=c.questoes||"";c.acertos=(s.acertos||0)+"/"+s.total;c.questoes=s.data;return true}
+function desfazQuestoes(c,s){if(!c||!s.total||c.acertos!==(s.acertos||0)+"/"+s.total)return false;c.acertos=s.antAc||"";c.questoes=s.antQd||"";return true}
+const ultimoMetodo=disc=>{const s=[...sessoes].reverse().find(x=>x.disc===disc&&x.metodo);return s?s.metodo:""};
 async function registra(c){
-  const r=await perguntaTempo({titulo:c.conteudo,disc:c.disciplina,min:ultimoMin(c.disciplina)});if(!r)return;
+  const r=await perguntaTempo({titulo:c.conteudo,disc:c.disciplina,min:ultimoMin(c.disciplina),metodo:ultimoMetodo(c.disciplina)});if(!r)return;
   const H=H0(),k=calc(c,H),antes=clone(c);
   if(k.campo)c[k.campo]=r.data;
-  const s={id:uid("s"),ts:Date.now(),data:r.data,cid:c.id,disc:c.disciplina,titulo:c.conteudo,origem:c.origem||"",tarefa:k.tarefa,campo:k.campo||"",ant:k.campo?(antes[k.campo]||""):"",min:r.min};
+  const s={id:uid("s"),ts:Date.now(),data:r.data,cid:c.id,disc:c.disciplina,titulo:c.conteudo,origem:c.origem||"",tarefa:k.tarefa,campo:k.campo||"",ant:k.campo?(antes[k.campo]||""):"",min:r.min,metodo:r.metodo||"",acertos:r.acertos,total:r.total};
+  const mq=aplicaQuestoes(c,s);
   sessoes.push(s);ultimoElogio=Date.now();falaN++;render();
-  if(k.campo)await salvaItens([c]);
+  if(k.campo||mq)await salvaItens([c]);
   await salvaSessoes([s]);
   const nk=calc(c,H);
-  toast(escolhe(FALAS.elogio,s.id)+" "+(r.min?fmtDur(r.min)+" registrados. ":"")+(k.status==="Só revisão"?"Revisão registrada.":k.campo?"Próxima revisão: "+(nk.prox!=null?ddmm(nk.prox):"—")+".":""),()=>{ultimoElogio=0;desfazFeito(s.id,true)},"ok")}
+  toast(escolhe(FALAS.elogio,s.id)+" "+(r.min?fmtDur(r.min)+" registrados. ":"")+(s.total?"Questões: "+txtQ(s)+". ":"")+(k.status==="Só revisão"?"Revisão registrada.":k.campo?"Próxima revisão: "+(nk.prox!=null?ddmm(nk.prox):"—")+".":""),()=>{ultimoElogio=0;desfazFeito(s.id,true)},"ok")}
 /* estudo sem conteúdo da lista (questões, flashcards, leitura…) */
 async function registraLivre(disc){
-  const r=await perguntaTempo({livre:true,disc:disc||(config.disciplinas[0]||{}).nome,min:60});if(!r)return;
-  const s={id:uid("s"),ts:Date.now(),data:r.data,cid:null,disc:r.disc,titulo:r.titulo,origem:"",tarefa:"Estudo livre",campo:"",ant:"",min:r.min};
+  const d0=disc||(config.disciplinas[0]||{}).nome,m0=ultimoMetodo(d0)||"Questões";
+  const r=await perguntaTempo({livre:true,disc:d0,min:60,metodo:m0,titulo:m0});if(!r)return;
+  const s={id:uid("s"),ts:Date.now(),data:r.data,cid:null,disc:r.disc,titulo:r.titulo,origem:"",tarefa:"Estudo livre",campo:"",ant:"",min:r.min,metodo:r.metodo||"",acertos:r.acertos,total:r.total};
   sessoes.push(s);ultimoElogio=Date.now();falaN++;render();await salvaSessoes([s]);
-  toast(escolhe(FALAS.elogio,s.id)+(r.min?" "+fmtDur(r.min)+" registrados.":""),()=>{ultimoElogio=0;desfazFeito(s.id,true)},"ok")}
+  toast(escolhe(FALAS.elogio,s.id)+(r.min?" "+fmtDur(r.min)+" registrados.":"")+(s.total?" Questões: "+txtQ(s)+".":""),()=>{ultimoElogio=0;desfazFeito(s.id,true)},"ok")}
 async function editaSessao(id){const s=sessoes.find(x=>x.id===id);if(!s)return;
-  const r=await perguntaTempo({editar:true,livre:!s.cid,disc:s.disc,titulo:s.titulo,min:s.min,data:s.data});if(!r)return;
+  const r=await perguntaTempo({editar:true,livre:!s.cid,disc:s.disc,titulo:s.titulo,min:s.min,data:s.data,metodo:s.metodo,acertos:s.acertos,total:s.total});if(!r)return;
   if(r.apagar){desfazFeito(id);return}
   const c=s.cid&&byId(s.cid);let mud=false;
   if(c&&s.campo&&c[s.campo]===s.data&&r.data!==s.data){c[s.campo]=r.data;mud=true}
-  Object.assign(s,{min:r.min,data:r.data,disc:r.disc,titulo:r.titulo});render();
+  if(c&&desfazQuestoes(c,s))mud=true;
+  Object.assign(s,{min:r.min,data:r.data,disc:r.disc,titulo:r.titulo,metodo:r.metodo||"",acertos:r.acertos,total:r.total});
+  if(c&&aplicaQuestoes(c,s))mud=true;render();
   if(mud)await salvaItens([c]);await salvaSessoes([s]);toast("Estudo atualizado.")}
 /* desfaz um estudo: tira do histórico e devolve a data anterior no conteúdo */
 async function desfazFeito(id,quieto){const s=sessoes.find(x=>x.id===id);if(!s)return;
   sessoes=sessoes.filter(x=>x!==s);const c=s.cid&&byId(s.cid);let mud=false;
   if(c&&s.campo&&c[s.campo]===s.data){c[s.campo]=s.ant||"";mud=true}
+  if(c&&desfazQuestoes(c,s))mud=true;
   render();await apagaItem(id);if(mud)await salvaItens([c]);
   if(!quieto)toast("Desfeito: saiu do histórico.")}
 async function mudaVezes(nome,delta){const d=config.disciplinas.find(x=>x.nome===nome);if(!d)return;
@@ -654,7 +683,7 @@ function passouSemana(H,S,all){
 function passouHtml(H,S,all){const p=passouSemana(H,S,all);
   let h=`<div class="panel revsem"><div class="sec-head"><h2>Revisões da semana</h2><span class="step"><button type="button" data-revpassou="-1" aria-label="Menos uma" ${p.N?"":"disabled"}>−</button><b class="num">${p.N}</b><button type="button" data-revpassou="1" aria-label="Mais uma">+</button></span></div>
     <p class="muted small" style="margin:-2px 0 4px">Das matérias que você já passou, se der tempo. Escolha quantos assuntos vai revisar: um de cada matéria, do que você viu há mais tempo.${!semOff&&p.N?` <b>${Math.min(p.feitas.length,p.N)} de ${p.N}</b> feitos.`:""}</p>`;
-  for(const s of p.feitas)h+=`<div class="it done"><div class="it-main"><div class="it-t">✓ ${esc(s.titulo)}</div><div class="it-s">${chip(s.disc,corDisc(s.disc))} ${DIAS_CURTO[wd(ser(s.data))-1]} ${ddmm(ser(s.data))}${s.min?" · "+fmtDur(s.min):""}</div></div></div>`;
+  for(const s of p.feitas)h+=`<div class="it done"><div class="it-main"><div class="it-t">✓ ${esc(s.titulo)}</div><div class="it-s">${chip(s.disc,corDisc(s.disc))} ${DIAS_CURTO[wd(ser(s.data))-1]} ${ddmm(ser(s.data))}${s.min?" · "+fmtDur(s.min):""}${metTxt(s)?" · "+esc(metTxt(s)):""}</div></div></div>`;
   for(const x of p.itens){const c=x.c,k=x.k;
     h+=`<div class="it"><div class="it-main"><button type="button" class="it-t link" data-abrir="${c.id}">${esc(c.conteudo)} <span class="muted">(${esc(c.origem||"")})</span></button>
       <div class="it-s">${chip(c.disciplina,corDisc(c.disciplina))} <span class="${k.sugerida&&k.visto!=null?"late":""}">${esc(k.visto==null?"nunca estudado":"visto "+haQuanto(H-k.visto))}</span></div></div>
@@ -692,7 +721,7 @@ function rAgenda(){
           <span class="muted small num">${semOff?"":`${Math.min(p.feitos.length,v)}/${v}`}</span>
           <span class="step"><button type="button" data-vezes="${esc(d.nome)}" data-delta="-1" aria-label="Menos uma vez" ${v?"":"disabled"}>−</button><b class="num">${v}×</b><button type="button" data-vezes="${esc(d.nome)}" data-delta="1" aria-label="Mais uma vez">+</button></span></div>`;
       if(!semOff)for(const x of p.feitos)
-        h+=`<div class="it done"><div class="it-main"><div class="it-t">✓ ${esc(x.titulo)}${x.origem?` <span class="muted">(${esc(x.origem)})</span>`:""}</div><div class="it-s">${esc(x.tarefa||"")} · ${ddmm(ser(x.data))}${x.min?" · "+fmtDur(x.min):""}</div></div>
+        h+=`<div class="it done"><div class="it-main"><div class="it-t">✓ ${esc(x.titulo)}${x.origem?` <span class="muted">(${esc(x.origem)})</span>`:""}</div><div class="it-s">${esc(x.tarefa||"")} · ${ddmm(ser(x.data))}${x.min?" · "+fmtDur(x.min):""}${metTxt(x)?" · "+esc(metTxt(x)):""}</div></div>
           <button class="btn ghost sm" type="button" data-edsess="${esc(x.key)}">Editar</button></div>`;
       for(const x of p.itens){const c=x.c,k=x.k;
         h+=`<div class="it"><div class="it-main"><button type="button" class="it-t link" data-abrir="${c.id}">${esc(c.conteudo)} <span class="muted">(${esc(c.origem||"")})</span>${x.vezes>1?` <span class="tag">${x.vezes}×</span>`:""}</button>
@@ -822,6 +851,13 @@ function rResumo(){
     const porD={};ss.forEach(s=>{const k=s.disc||"(sem disciplina)";(porD[k]=porD[k]||{nome:k,min:0,n:0,cor:corDisc(k)});porD[k].min+=+s.min||0;porD[k].n++});
     const ld=Object.values(porD).sort((a,b)=>b.min-a.min||b.n-a.n);
     h+=`<div class="panel"><h3>O que você mais estudou</h3><p class="muted small" style="margin:2px 0 10px">Horas por disciplina${prog.per==="ano"?" no ano":prog.per==="mes"?" no mês":" na semana"}.</p>${pizza(ld)}</div>`;
+    /* questões do período */
+    const sq=ss.filter(s=>s.total);
+    if(sq.length){const porQ={};sq.forEach(s=>{const k=s.disc||"(sem disciplina)";(porQ[k]=porQ[k]||{nome:k,a:0,t:0,n:0,cor:corDisc(k)});porQ[k].a+=s.acertos||0;porQ[k].t+=s.total;porQ[k].n++});
+      const A=sq.reduce((t,s)=>t+(s.acertos||0),0),T=sq.reduce((t,s)=>t+s.total,0),lq=Object.values(porQ).sort((a,b)=>b.t-a.t);
+      h+=`<div class="panel"><h3>Questões</h3><p class="muted small" style="margin:2px 0 10px"><b class="num" style="color:var(--ink);font-size:1.1rem">${A} de ${T}</b> certas · <b class="num">${Math.round(A/T*100)}%</b> de acerto</p>
+        <div class="rank">${lq.map(x=>`<div class="rk"><div class="rk-top"><span class="rk-nome">${esc(x.nome)}</span><span class="num rk-v"><b>${Math.round(x.a/x.t*100)}%</b> <span class="muted small">· ${x.a}/${x.t}</span></span></div>
+          <div class="bar"><i style="width:${x.a/x.t*100}%;background:${(x.cor||["var(--accent)"])[0]}"></i></div></div>`).join("")}</div></div>`}
     /* frentes */
     const porF={};ss.forEach(s=>{const k=frenteDe(s.disc)||"Outros";(porF[k]=porF[k]||{nome:k,min:0,n:0,cor:corFrente(k)});porF[k].min+=+s.min||0;porF[k].n++});
     const lf=Object.values(porF).sort((a,b)=>b.min-a.min);
@@ -841,7 +877,7 @@ function rResumo(){
       ${la.length>8?`<button type="button" class="link" data-act="todosAss">${prog.todosAss?"Mostrar menos":`Ver todos (${la.length})`}</button>`:""}</div>`;
     /* histórico */
     const hist=[...ss].reverse(),mh=prog.todosHist?hist:hist.slice(0,10);
-    h+=`<div class="panel"><h3 style="margin-bottom:6px">Histórico</h3>${mh.map(s=>`<div class="it"><div class="it-main"><div class="it-t">${esc(s.titulo)}</div><div class="it-s">${chip(s.disc,corDisc(s.disc))} ${DIAS_CURTO[wd(ser(s.data))-1]} ${ddmm(ser(s.data))} · ${s.min?horas(s.min):"sem tempo"}</div></div><button class="btn ghost sm" type="button" data-edsess="${esc(s.id)}">Editar</button></div>`).join("")}
+    h+=`<div class="panel"><h3 style="margin-bottom:6px">Histórico</h3>${mh.map(s=>`<div class="it"><div class="it-main"><div class="it-t">${esc(s.titulo)}</div><div class="it-s">${chip(s.disc,corDisc(s.disc))} ${DIAS_CURTO[wd(ser(s.data))-1]} ${ddmm(ser(s.data))} · ${s.min?horas(s.min):"sem tempo"}${metTxt(s)?" · "+esc(metTxt(s)):""}</div></div><button class="btn ghost sm" type="button" data-edsess="${esc(s.id)}">Editar</button></div>`).join("")}
       ${hist.length>10?`<button type="button" class="link" data-act="todosHist">${prog.todosHist?"Mostrar menos":`Ver todos (${hist.length})`}</button>`:""}</div>`;
   }
   h+=`<div><button class="btn ghost sm" type="button" data-livre="">+ Registrar um estudo</button></div>`;
