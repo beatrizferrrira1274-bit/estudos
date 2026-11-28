@@ -140,7 +140,7 @@ section{display:flex;flex-direction:column;gap:12px}
 .mt[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .qbox{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--soft);border-radius:12px;padding:10px 12px;font-weight:600}
 .qbox input{width:72px;text-align:center;font-size:1.05rem}
-.qbox[hidden]{display:none}
+.qbox[hidden],#outroBox[hidden]{display:none}
 /* pizza */
 .pizza{display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:16px;align-items:center}
 .pizza svg{width:100%;height:auto;display:block}
@@ -512,13 +512,15 @@ const METODOS=["Questões","Leitura / teoria","Resumo","Flashcards","Videoaula",
 const metTxt=s=>[s.metodo,txtQ(s)].filter(Boolean).join(" ");
 function ultimoMin(disc){const s=[...sessoes].reverse().find(x=>x.disc===disc&&x.min);return s?s.min:60}
 function perguntaTempo(o){return new Promise(res=>{const f=$("dlgForm"),hoje=hojeIso(),min=o.min??60;
+  const metSel=!o.metodo?"":METODOS.includes(o.metodo)?o.metodo:"Outro",outroTxt=metSel==="Outro"&&o.metodo!=="Outro"?o.metodo:"";
   const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`;
   const T=[15,30,45,60,90,120,180];
   f.innerHTML=`<div class="dlg-h"><h2>${o.editar?"Editar estudo":"Quanto tempo você estudou?"}</h2><button type="button" class="x" data-fechar aria-label="Fechar">×</button></div>
     ${o.livre?`<fieldset><legend>O que estudou</legend><label class="f"><span>Disciplina</span><select name="disc">${config.disciplinas.map(d=>opt(d.nome,d.nome,o.disc)).join("")}</select></label>
       <label class="f"><span>O que fez</span><input name="titulo" value="${esc(o.titulo||o.metodo||"Estudo livre")}"></label></fieldset>`
       :`<p style="margin:0"><b>${esc(o.titulo)}</b><br><span class="muted small">${esc(o.disc)}</span></p>`}
-    <div class="f"><span class="small muted" style="font-weight:600">Como estudou?</span><div class="metodos">${METODOS.map(m=>`<button type="button" class="mt" data-met="${esc(m)}" aria-pressed="${m===o.metodo}">${esc(m)}</button>`).join("")}</div></div>
+    <div class="f"><span class="small muted" style="font-weight:600">Como estudou?</span><div class="metodos">${METODOS.map(m=>`<button type="button" class="mt" data-met="${esc(m)}" aria-pressed="${m===metSel}">${esc(m)}</button>`).join("")}</div></div>
+    <label class="f" id="outroBox" ${metSel==="Outro"?"":"hidden"}><span>Qual método?</span><input name="outro" value="${esc(outroTxt)}" placeholder="Ex.: Simulado, Aula ao vivo, Podcast…" maxlength="40"></label>
     <div class="qbox" id="qBox" ${o.metodo==="Questões"?"":"hidden"}><span>Acertei</span><input type="number" min="0" max="999" name="acertos" inputmode="numeric" value="${o.acertos??""}" placeholder="7"><span>de</span><input type="number" min="0" max="999" name="total" inputmode="numeric" value="${o.total??""}" placeholder="10"><span>questões</span></div>
     <p class="small muted" style="margin:0;font-weight:600">Quanto tempo?</p>
     <div class="tempos">${T.map(m=>`<button type="button" class="btn ${m===min?"":"ghost"}" data-min="${m}">${fmtDur(m)}</button>`).join("")}</div>
@@ -527,16 +529,18 @@ function perguntaTempo(o){return new Promise(res=>{const f=$("dlgForm"),hoje=hoj
     <div class="dlg-foot"><div>${o.editar?`<button type="button" class="btn danger sm" id="delBtn">Excluir</button>`:""}</div>
       <div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-fechar>Cancelar</button><button class="btn">Salvar</button></div></div>`;
   let feito=false;const fim=v=>{if(feito)return;feito=true;$("dlg").close();res(v)};
-  let metodo=o.metodo||"";
+  let metodo=metSel;
   const ler=m=>{const fd=new FormData(f),d=String(fd.get("data")||hoje);
+    const met=metodo==="Outro"?(String(fd.get("outro")||"").trim()||"Outro"):metodo;
     const q=metodo==="Questões",tt=q?Math.max(0,Math.round(+fd.get("total")||0)):0,ac=q&&tt?Math.min(tt,Math.max(0,Math.round(+fd.get("acertos")||0))):null;
-    return{min:Math.max(0,Math.round(+m||0)),data:d>hoje?hoje:d,disc:o.livre?String(fd.get("disc")):o.disc,titulo:o.livre?(String(fd.get("titulo")).trim()||metodo||"Estudo livre"):o.titulo,
-      metodo,acertos:ac,total:tt||null}};
+    return{min:Math.max(0,Math.round(+m||0)),data:d>hoje?hoje:d,disc:o.livre?String(fd.get("disc")):o.disc,titulo:o.livre?(String(fd.get("titulo")).trim()||met||"Estudo livre"):o.titulo,
+      metodo:met,acertos:ac,total:tt||null}};
   f.oninput=null;
   f.querySelectorAll("[data-met]").forEach(b=>b.onclick=()=>{metodo=metodo===b.dataset.met?"":b.dataset.met;
     f.querySelectorAll("[data-met]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.met===metodo));
     $("qBox").hidden=metodo!=="Questões";if(metodo==="Questões")setTimeout(()=>f.elements.acertos.focus(),20);
-    const t=f.elements.titulo;if(t&&(!t.value||METODOS.includes(t.value)||t.value==="Questões / flashcards"))t.value=metodo||"Estudo livre"});
+    $("outroBox").hidden=metodo!=="Outro";if(metodo==="Outro")setTimeout(()=>f.elements.outro.focus(),20);
+    const t=f.elements.titulo;if(t&&(!t.value||METODOS.includes(t.value)||t.value==="Questões / flashcards"))t.value=metodo==="Outro"?"":(metodo||"Estudo livre")});
   f.querySelectorAll("[data-min]").forEach(b=>b.onclick=()=>fim(ler(b.dataset.min)));
   f.querySelectorAll("[data-fechar]").forEach(b=>b.onclick=()=>fim(null));
   const del=$("delBtn");if(del)del.onclick=()=>{if(del.dataset.ok!=="1"){del.dataset.ok="1";del.textContent="Toque de novo para excluir";return}fim({apagar:true})};
