@@ -660,7 +660,7 @@ function passouHtml(H,S,all){const p=passouSemana(H,S,all);
       <div class="it-s">${chip(c.disciplina,corDisc(c.disciplina))} <span class="${k.sugerida&&k.visto!=null?"late":""}">${esc(k.visto==null?"nunca estudado":"visto "+haQuanto(H-k.visto))}</span></div></div>
       ${semOff?"":`<button class="btn sm" type="button" data-feito="${c.id}">Feito</button>`}</div>`}
   if(!p.N&&!p.feitas.length)h+=`<p class="muted small" style="margin:0">Nenhuma esta semana. Toque em + para incluir.</p>`;
-  return h+`<button type="button" class="link small" data-act="verRev" style="margin-top:4px">Ver todos os ${p.total} assuntos</button></div>`}
+  return h+`</div>`}
 function rAgenda(){
   const el=$("tab-agenda"),H=H0();
   if(vazio()){el.innerHTML=cardImportar();return}
