@@ -199,6 +199,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ed-di{grid-template-columns:2.2fr 1.3fr 1.4fr .9fr 34px}
 .ed-di .passou{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:.86rem;cursor:pointer}
 .ed-di .passou input{width:18px;height:18px;accent-color:var(--accent);margin:0}
+.revsem{display:flex;flex-direction:column;gap:4px}
+.revgrp{padding-top:8px}
+.revgrp h3{font-size:.95rem;margin:0 0 2px}
+.revgrp .it-s{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.revgrp>.link{margin-top:4px}
 .revbox{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .seg-full{display:flex}
 .seg-full button{flex:1}
@@ -635,6 +640,32 @@ function cardImportar(){return `<div class="panel" style="display:flex;flex-dire
   <div><button class="btn" type="button" data-act="importar">Carregar arquivo</button></div></div>`}
 
 let semOff=0; /* 0 = esta semana, 1 = a próxima (prévia) */
+/* revisões (7, 15, 30 dias, mensal…) que vencem até o domingo, separadas por tipo */
+const REV_TIPOS=[["7 dias","Revisão de 7 dias"],["15 dias","Revisão de 15 dias"],["30 dias","Revisão de 30 dias"],["Mensal","Revisão mensal"],["6 meses","Revisão de 6 meses"],["1 ano","Revisão anual"]];
+const TIPO_DO_CAMPO=Object.fromEntries(Object.entries(CAMPO_DO_TIPO).map(([t,c])=>[c,t]));
+let revMais={};
+function revSemana(H,S,P,all){
+  const fim=S+6,noPlano=new Set(P.flatMap(p=>p.itens.map(x=>x.c.id)));
+  const pend=all.filter(x=>x.k.campo&&x.k.campo!=="estudo1"&&x.k.campo!=="revLivre"&&x.k.prox!=null&&x.k.prox<=fim);
+  const feitas=semOff?[]:sessoesEntre(S,fim).filter(s=>TIPO_DO_CAMPO[s.campo]);
+  const tot=pend.length+feitas.length;
+  let h=`<div class="panel revsem"><div class="sec-head"><h2>Revisões da semana</h2><span class="muted small num">${feitas.length?`${feitas.length} de ${tot} feitas`:tot?`${tot} para fazer`:""}</span></div>`;
+  if(!tot)return h+`<p class="muted small" style="margin:0">Nenhuma revisão vence ${semOff?"na próxima semana":"até domingo"}.</p></div>`;
+  h+=`<p class="muted small" style="margin:-2px 0 6px">Tudo que vence até domingo (${ddmm(fim)}). Faça quando der; as vencidas primeiro.</p>`;
+  for(const [tipo,nome] of REV_TIPOS){
+    const ps=pend.filter(x=>x.k.tipo===tipo).sort((a,b)=>a.k.prox-b.k.prox),fs=feitas.filter(s=>TIPO_DO_CAMPO[s.campo]===tipo);
+    if(!ps.length&&!fs.length)continue;
+    const lim=revMais[tipo]?ps.length:5;
+    h+=`<div class="revgrp"><h3>${nome} <span class="muted num" style="font-weight:500">${fs.length?`${fs.length}/${ps.length+fs.length}`:ps.length}</span></h3>`;
+    for(const s of fs)h+=`<div class="it done"><div class="it-main"><div class="it-t">✓ ${esc(s.titulo)}</div><div class="it-s">${chip(s.disc,corDisc(s.disc))} ${DIAS_CURTO[wd(ser(s.data))-1]} ${ddmm(ser(s.data))}${s.min?" · "+fmtDur(s.min):""}</div></div></div>`;
+    for(const x of ps.slice(0,lim)){const c=x.c,k=x.k,d=k.prox-H;
+      const quando=d<0?`<span class="late">venceu há ${-d} dia${d===-1?"":"s"}</span>`:d===0?`<span class="late">vence hoje</span>`:`vence ${DIAS_CURTO[wd(k.prox)-1]} ${ddmm(k.prox)}`;
+      h+=`<div class="it"><div class="it-main"><button type="button" class="it-t link" data-abrir="${c.id}">${esc(c.conteudo)} <span class="muted">(${esc(c.origem||"")})</span></button>
+        <div class="it-s">${chip(c.disciplina,corDisc(c.disciplina))} ${quando}${noPlano.has(c.id)?` · <span class="tag">no plano</span>`:""}</div></div>
+        ${semOff?"":`<button class="btn sm" type="button" data-feito="${c.id}">Feito</button>`}</div>`}
+    if(ps.length>5)h+=`<button type="button" class="link small" data-revmais="${esc(tipo)}">${revMais[tipo]?"Mostrar menos":`Ver todas (${ps.length})`}</button>`;
+    h+=`</div>`}
+  return h+`</div>`}
 function rAgenda(){
   const el=$("tab-agenda"),H=H0();
   if(vazio()){el.innerHTML=cardImportar();return}
@@ -654,6 +685,7 @@ function rAgenda(){
       <button type="button" data-ver="Trabalho"><b class="num">${n("Trabalho")}</b><span>trabalhos/provas</span></button>
     </div></div>`;
   if(!semOff)h+=mascote(H,S,P);
+  h+=revSemana(H,S,P,all.filter(x=>!soRev(x.c.disciplina)));
   const fora=[];
   for(const f of config.frentes){
     const ps=P.filter(p=>p.d.frente===f.nome);if(!ps.length)continue;
@@ -992,6 +1024,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.delor){config.origens.splice(+t.dataset.delor,1);salvaConfig();rAjustes();return}
   const a=t.dataset.act;
   if(a==="miau"){falaN++;rAgenda();return}
+  if(t.dataset.revmais){revMais[t.dataset.revmais]=!revMais[t.dataset.revmais];rAgenda();return}
   if(a==="verRev"){filtro={q:"",frente:"",disc:"",status:"",modo:"rev"};tab="conteudos";window.scrollTo(0,0);render();return}
   if(a==="todosAss"){prog.todosAss=!prog.todosAss;rResumo();return}
   if(a==="todosHist"){prog.todosHist=!prog.todosHist;rResumo();return}
