@@ -347,7 +347,7 @@ const CAMPOS_REV=[["estudo1","1º estudo"],["rev7","Rev. 7 dias"],["rev15","Rev.
 const CAMPO_DO_TIPO={"7 dias":"rev7","15 dias":"rev15","30 dias":"rev30","Mensal":"revMensal","6 meses":"rev6m","1 ano":"rev1a"};
 
 const DEFAULT_CONFIG={diasNovo:7,prioridade:{"Novo":1,"Atrasado":2,"Revisão vencida":3,"Em andamento":4,"Mensal":5,"Longo prazo":6},
-  intervalos:[7,15,30,30],mesesMensal:6,mesesSem:6,mesesAno:12,mesesPassou:6,
+  intervalos:[7,15,30,30],mesesMensal:6,mesesSem:6,mesesAno:12,mesesPassou:6,revPassou:2,
   frentes:[{nome:"Faculdade",cor:"Orquídea clara"}],disciplinas:[],origens:["Aula","Vídeo Aula","Teoria (PDF)","Trabalho","Prova"],horarios:[]};
 
 let config=clone(DEFAULT_CONFIG), conteudos=[], sessoes=[], tab="agenda", filtro={q:"",frente:"",disc:"",status:"pendentes",modo:"estudo"};
@@ -644,6 +644,27 @@ let semOff=0; /* 0 = esta semana, 1 = a próxima (prévia) */
 const REV_TIPOS=[["7 dias","Revisão de 7 dias"],["15 dias","Revisão de 15 dias"],["30 dias","Revisão de 30 dias"],["Mensal","Revisão mensal"],["6 meses","Revisão de 6 meses"],["1 ano","Revisão anual"]];
 const TIPO_DO_CAMPO=Object.fromEntries(Object.entries(CAMPO_DO_TIPO).map(([t,c])=>[c,t]));
 let revMais={};
+/* matérias que já passei: "se der tempo", N assuntos por semana, um de cada matéria, do que viu há mais tempo */
+function passouSemana(H,S,all){
+  const N=Math.max(0,Math.round(+config.revPassou||0)),feitas=semOff?[]:sessoesEntre(S,S+6).filter(s=>s.campo==="revLivre"||(s.cid&&soRev(s.disc)));
+  const cand=all.filter(x=>x.k.status==="Só revisão").sort((a,b)=>a.k.sec-b.k.sec||(a.c.ordem||0)-(b.c.ordem||0));
+  const feitoIds=new Set(feitas.map(s=>s.cid)),discUsadas=new Set(feitas.map(s=>s.disc)),itens=[];
+  let falta=Math.max(0,N-feitas.length);
+  for(const rodada of[0,1,2,3,4,5]){if(!falta)break;
+    for(const x of cand){if(!falta)break;if(feitoIds.has(x.c.id)||itens.includes(x))continue;
+      const n=itens.filter(i=>i.c.disciplina===x.c.disciplina).length+(discUsadas.has(x.c.disciplina)?1:0);
+      if(n>rodada)continue;itens.push(x);falta--}}
+  return {N,feitas,itens,total:cand.length}}
+function passouHtml(H,S,all){const p=passouSemana(H,S,all);
+  let h=`<div class="panel revsem"><div class="sec-head"><h2>Matérias que já passei</h2><span class="step"><button type="button" data-revpassou="-1" aria-label="Menos uma" ${p.N?"":"disabled"}>−</button><b class="num">${p.N}</b><button type="button" data-revpassou="1" aria-label="Mais uma">+</button></span></div>
+    <p class="muted small" style="margin:-2px 0 4px">Se der tempo. Escolha quantos assuntos vai revisar na semana: um de cada matéria, do que você viu há mais tempo.${!semOff&&p.N?` <b>${Math.min(p.feitas.length,p.N)} de ${p.N}</b> feitos.`:""}</p>`;
+  for(const s of p.feitas)h+=`<div class="it done"><div class="it-main"><div class="it-t">✓ ${esc(s.titulo)}</div><div class="it-s">${chip(s.disc,corDisc(s.disc))} ${DIAS_CURTO[wd(ser(s.data))-1]} ${ddmm(ser(s.data))}${s.min?" · "+fmtDur(s.min):""}</div></div></div>`;
+  for(const x of p.itens){const c=x.c,k=x.k;
+    h+=`<div class="it"><div class="it-main"><button type="button" class="it-t link" data-abrir="${c.id}">${esc(c.conteudo)} <span class="muted">(${esc(c.origem||"")})</span></button>
+      <div class="it-s">${chip(c.disciplina,corDisc(c.disciplina))} <span class="${k.sugerida&&k.visto!=null?"late":""}">${esc(k.visto==null?"nunca estudado":"visto "+haQuanto(H-k.visto))}</span></div></div>
+      ${semOff?"":`<button class="btn sm" type="button" data-feito="${c.id}">Feito</button>`}</div>`}
+  if(!p.N&&!p.feitas.length)h+=`<p class="muted small" style="margin:0">Nenhuma esta semana. Toque em + para incluir.</p>`;
+  return h+`<button type="button" class="link small" data-act="verRev" style="margin-top:4px">Ver todos os ${p.total} assuntos</button></div>`}
 function revSemana(H,S,P,all){
   const fim=S+6,noPlano=new Set(P.flatMap(p=>p.itens.map(x=>x.c.id)));
   const pend=all.filter(x=>x.k.campo&&x.k.campo!=="estudo1"&&x.k.campo!=="revLivre"&&x.k.prox!=null&&x.k.prox<=fim);
@@ -685,7 +706,6 @@ function rAgenda(){
       <button type="button" data-ver="Trabalho"><b class="num">${n("Trabalho")}</b><span>trabalhos/provas</span></button>
     </div></div>`;
   if(!semOff)h+=mascote(H,S,P);
-  h+=revSemana(H,S,P,all.filter(x=>!soRev(x.c.disciplina)));
   const fora=[];
   for(const f of config.frentes){
     const ps=P.filter(p=>p.d.frente===f.nome);if(!ps.length)continue;
@@ -708,10 +728,9 @@ function rAgenda(){
       else if(!semOff)h+=`<div class="it"><button type="button" class="link small" data-livre="${esc(d.nome)}">+ Estudei outra coisa desta disciplina</button></div>`;
       h+=`</article>`}
     h+=`</div>`}
+  h+=revSemana(H,S,P,all.filter(x=>!soRev(x.c.disciplina)));
+  if(temPassou())h+=passouHtml(H,S,all);
   if(fora.length)h+=`<div class="panel"><h3>Fora do plano da semana</h3><p class="muted small" style="margin:2px 0 8px">Toque em + para incluir.</p><div class="chips">${fora.map(p=>`<span class="tag">${esc(p.d.nome)}<button type="button" data-vezes="${esc(p.d.nome)}" data-delta="1" aria-label="Incluir ${esc(p.d.nome)}">+</button></span>`).join("")}</div></div>`;
-  if(temPassou()&&!semOff){const rv=all.filter(x=>x.k.status==="Só revisão"),sug=rv.filter(x=>x.k.sugerida).length,m=+config.mesesPassou||6;
-    h+=`<div class="panel revbox"><div><h3>Matérias que já passei</h3><p class="muted small" style="margin:2px 0 0">${rv.length} conteúdo${rv.length===1?"":"s"} fora da semana. ${sug?`<b>${sug}</b> sem ver há mais de ${m} meses: revise quando quiser.`:`Tudo visto nos últimos ${m} meses.`}</p></div>
-      <button class="btn ghost sm" type="button" data-act="verRev">Ver revisões</button></div>`}
   h+=`<p class="muted small" style="margin:0">Estudou outra coisa? Marque em <b>Conteúdos</b> com “✓ Hoje”: conta nesta semana.</p>`;
   el.innerHTML=h;
 }
@@ -1024,6 +1043,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.delor){config.origens.splice(+t.dataset.delor,1);salvaConfig();rAjustes();return}
   const a=t.dataset.act;
   if(a==="miau"){falaN++;rAgenda();return}
+  if(t.dataset.revpassou){config.revPassou=Math.max(0,Math.min(20,Math.round(+config.revPassou||0)+(+t.dataset.revpassou)));render();salvaConfig();return}
   if(t.dataset.revmais){revMais[t.dataset.revmais]=!revMais[t.dataset.revmais];rAgenda();return}
   if(a==="verRev"){filtro={q:"",frente:"",disc:"",status:"",modo:"rev"};tab="conteudos";window.scrollTo(0,0);render();return}
   if(a==="todosAss"){prog.todosAss=!prog.todosAss;rResumo();return}
