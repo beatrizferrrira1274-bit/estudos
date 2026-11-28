@@ -135,6 +135,13 @@ section{display:flex;flex-direction:column;gap:12px}
 .dia.hoje{outline:2px solid var(--accent-deep);outline-offset:-1px}
 .tempos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tempos .btn{padding:12px 6px}
+/* escolher cor */
+button.cor{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;text-align:left;font-weight:600;background:var(--surface);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.paleta{display:grid;grid-template-columns:auto repeat(3,1fr);gap:6px 8px;align-items:center}
+.paleta>span:not(.pal-nome){text-align:center}
+.pal-nome{color:var(--muted);white-space:nowrap}
+.pal{border:2px solid transparent;border-radius:10px;height:34px;font-weight:800}
+.pal.sel{border-color:var(--ink);box-shadow:0 0 0 2px var(--surface) inset}
 /* gatinho */
 .cat{display:block;flex:none;filter:drop-shadow(0 3px 6px rgba(40,20,70,.18))}
 .mascote{display:flex;align-items:center;gap:12px;border:0;background:none;padding:0;text-align:left;width:100%}
@@ -279,7 +286,29 @@ const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const clone=o=>JSON.parse(JSON.stringify(o));
 
 /* cores (mesmas da planilha / Google Agenda) */
-const PALETA={"Tomate":["#D50000","#fff"],"Flamingo":["#E67C73","#fff"],"Tangerina":["#F4511E","#fff"],"Banana":["#F6BF26","#000"],"Sálvia":["#33B679","#fff"],"Manjericão":["#0B8043","#fff"],"Pavão":["#039BE5","#fff"],"Mirtilo":["#3F51B5","#fff"],"Lavanda":["#7986CB","#fff"],"Uva":["#8E24AA","#fff"],"Grafite":["#616161","#fff"],"Orquídea":["#9E69AF","#fff"],"Lilás":["#BE95C4","#000"],"Berinjela":["#6D597A","#fff"],"Rosa antigo":["#B3829D","#000"],"Orquídea clara":["#C5A5CF","#000"],"Lilás claro":["#D8BFDC","#000"],"Berinjela clara":["#A79BAF","#000"],"Rosa antigo claro":["#D1B4C5","#000"]};
+/* cores: 18 famílias em claro / médio / escuro (inclui as cores da planilha / Google Agenda) */
+const FAMILIAS=[
+ ["Rosa claro","#F8C8DC","Rosa","#EC6FA0","Rosa escuro","#B8336A"],
+ ["Rosa antigo claro","#D1B4C5","Rosa antigo","#B3829D","Rosa antigo escuro","#7E4E68"],
+ ["Flamingo claro","#F5C2BD","Flamingo","#E67C73","Flamingo escuro","#B04A41"],
+ ["Tomate claro","#F4A3A3","Tomate","#D50000","Tomate escuro","#8E0000"],
+ ["Tangerina clara","#FBC3A8","Tangerina","#F4511E","Tangerina escura","#A8340F"],
+ ["Banana clara","#FCE8A6","Banana","#F6BF26","Banana escura","#B98A06"],
+ ["Sálvia clara","#B7E4CC","Sálvia","#33B679","Sálvia escura","#1E7A50"],
+ ["Manjericão claro","#A9D3B9","Manjericão","#0B8043","Manjericão escuro","#054D28"],
+ ["Menta clara","#B8EDE6","Menta","#2BB8A6","Menta escura","#157A6E"],
+ ["Pavão claro","#A6DAF5","Pavão","#039BE5","Pavão escuro","#01649A"],
+ ["Mirtilo claro","#B9C2EA","Mirtilo","#3F51B5","Mirtilo escuro","#283380"],
+ ["Lavanda clara","#CBD1EE","Lavanda","#7986CB","Lavanda escura","#4E5A9E"],
+ ["Lilás claro","#D8BFDC","Lilás","#BE95C4","Lilás escuro","#8E6496"],
+ ["Orquídea clara","#C5A5CF","Orquídea","#9E69AF","Orquídea escura","#6E4080"],
+ ["Uva clara","#D7B2E3","Uva","#8E24AA","Uva escura","#5E1674"],
+ ["Berinjela clara","#A79BAF","Berinjela","#6D597A","Berinjela escura","#463850"],
+ ["Café claro","#D7C2B0","Café","#8D6E63","Café escuro","#5B4037"],
+ ["Grafite claro","#C4C4C4","Grafite","#616161","Grafite escuro","#303030"]];
+function corTexto(hex){const c=[1,3,5].map(i=>{const v=parseInt(hex.slice(i,i+2),16)/255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)}),L=.2126*c[0]+.7152*c[1]+.0722*c[2];
+  return (L+.05)/.05>=1.05/(L+.05)?"#000":"#fff"}
+const PALETA={};FAMILIAS.forEach(f=>{for(let i=0;i<6;i+=2)PALETA[f[i]]=[f[i+1],corTexto(f[i+1])]});
 const STATUS_CLS={"Trabalho":"s-trab","Novo":"s-novo","Atrasado":"s-atr","Revisão vencida":"s-venc","Em andamento":"s-and","Mensal":"s-mes","Longo prazo":"s-lon","Concluído":"s-conc"};
 const PRIO_NOMES=["Novo","Atrasado","Revisão vencida","Em andamento","Mensal","Longo prazo"];
 const CAMPOS_REV=[["estudo1","1º estudo"],["rev7","Rev. 7 dias"],["rev15","Rev. 15 dias"],["rev30","Rev. 30 dias"],["revMensal","Rev. mensal (última)"],["rev6m","Rev. 6 meses"],["rev1a","Rev. 1 ano (última)"]];
@@ -725,7 +754,19 @@ function rResumo(){
   el.innerHTML=h;
 }
 
-function selCor(id,val,vazioTxt){return `<select id="${id}" class="cor" style="${PALETA[val]?`background:${PALETA[val][0]};color:${PALETA[val][1]}`:""}">${vazioTxt!=null?`<option value="">${esc(vazioTxt)}</option>`:""}${Object.keys(PALETA).map(c=>`<option value="${esc(c)}"${c===val?" selected":""} style="background:${PALETA[c][0]};color:${PALETA[c][1]}">${esc(c)}</option>`).join("")}</select>`}
+function selCor(id,val,vazioTxt){const p=PALETA[val];
+  return `<button type="button" class="cor" id="${id}" data-vazio="${vazioTxt!=null?esc(vazioTxt):""}" style="${p?`background:${p[0]};color:${p[1]}`:""}">${esc(p?val:(vazioTxt||"Escolher"))}</button>`}
+/* grade de cores: linhas = famílias, colunas = clara / média / escura */
+function escolheCor(atual,vazioTxt){return new Promise(res=>{const f=$("dlgForm");
+  f.innerHTML=`<div class="dlg-h"><h2>Escolha a cor</h2><button type="button" class="x" data-fechar aria-label="Fechar">×</button></div>
+    ${vazioTxt?`<button type="button" class="btn ghost" data-c="">${esc(vazioTxt)}${!atual?" ✓":""}</button>`:""}
+    <div class="paleta"><span></span><span class="muted small">Clara</span><span class="muted small">Média</span><span class="muted small">Escura</span>
+    ${FAMILIAS.map(fm=>`<span class="small pal-nome">${esc(fm[2])}</span>${[0,2,4].map(i=>`<button type="button" class="pal${fm[i]===atual?" sel":""}" data-c="${esc(fm[i])}" style="background:${fm[i+1]};color:${corTexto(fm[i+1])}" title="${esc(fm[i])}" aria-label="${esc(fm[i])}">${fm[i]===atual?"✓":""}</button>`).join("")}`).join("")}</div>`;
+  let ok=false;const fim=v=>{if(ok)return;ok=true;$("dlg").close();res(v)};
+  f.onsubmit=e=>e.preventDefault();f.oninput=null;
+  f.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>fim(b.dataset.c));
+  f.querySelectorAll("[data-fechar]").forEach(b=>b.onclick=()=>fim(null));
+  $("dlg").onclose=()=>fim(null);$("dlg").showModal()})}
 function rAjustes(){
   const el=$("tab-ajustes"),C=config;
   const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`;
@@ -771,7 +812,7 @@ function rAjustes(){
   el.querySelectorAll("[data-fi]").forEach(row=>{const f=C.frentes[+row.dataset.fi];
     row.querySelector("[data-k=nome]").onchange=e=>{const novo=e.target.value.trim(),velho=f.nome;if(!novo||C.frentes.some(o=>o!==f&&o.nome===novo)){rAjustes();return}
       f.nome=novo;C.disciplinas.forEach(d=>{if(d.frente===velho)d.frente=novo});C.horarios.forEach(h=>{if(h.frente===velho)h.frente=novo});if(filtro.frente===velho)filtro.frente=novo;salvaConfig();rAjustes()};
-    row.querySelector("select.cor").onchange=e=>{f.cor=e.target.value;salvaConfig();rAjustes()}});
+    row.querySelector("button.cor").onclick=async()=>{const c=await escolheCor(f.cor);if(c==null)return;f.cor=c;salvaConfig();rAjustes()}});
   el.querySelectorAll("[data-di]").forEach(row=>{const d=C.disciplinas[+row.dataset.di];
     row.querySelector("[data-k=nome]").onchange=async e=>{const novo=e.target.value.trim(),velho=d.nome;if(!novo||C.disciplinas.some(o=>o!==d&&o.nome===novo)){rAjustes();return}
       d.nome=novo;C.horarios.forEach(h=>{if(h.disciplina===velho)h.disciplina=novo});if(filtro.disc===velho)filtro.disc=novo;
@@ -779,7 +820,7 @@ function rAjustes(){
       const mud=conteudos.filter(c=>c.disciplina===velho);mud.forEach(c=>c.disciplina=novo);salvaConfig();rAjustes();if(mud.length)await salvaItens(mud);if(ms.length)await salvaSessoes(ms)};
     row.querySelector("[data-k=frente]").onchange=e=>{d.frente=e.target.value;salvaConfig();rAjustes()};
     row.querySelector("[data-k=vezes]").onchange=e=>{d.vezes=Math.max(0,Math.min(14,Math.round(+e.target.value||0)));salvaConfig();rAjustes()};
-    row.querySelector("select.cor").onchange=e=>{d.cor=e.target.value;salvaConfig();rAjustes()}});
+    row.querySelector("button.cor").onclick=async()=>{const c=await escolheCor(d.cor,"Usar a cor da frente");if(c==null)return;d.cor=c;salvaConfig();rAjustes()}});
   el.querySelectorAll("[data-cfg]").forEach(inp=>inp.onchange=()=>{const k=inp.dataset.cfg,v=Math.max(+inp.min||0,Math.round(+inp.value||0));
     if(k[0]==="i"&&k.length===2)C.intervalos[+k[1]]=v||1;else C[k]=v;salvaConfig();rAjustes()});
   el.querySelectorAll("[data-prio]").forEach(inp=>inp.onchange=()=>{C.prioridade[inp.dataset.prio]=+inp.value||9;salvaConfig()});
