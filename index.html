@@ -197,6 +197,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sit .st{border:0;cursor:pointer;font:inherit;font-size:.76rem;font-weight:600}
 .ed-fr{grid-template-columns:2fr 1.4fr 34px}
 .ed-di{grid-template-columns:2.2fr 1.3fr 1.4fr .9fr 34px}
+.ed-di .passou{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:.86rem;cursor:pointer}
+.ed-di .passou input{width:18px;height:18px;accent-color:var(--accent);margin:0}
+.revbox{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.seg-full{display:flex}
+.seg-full button{flex:1}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .chips .tag{display:inline-flex;align-items:center;gap:4px;font-size:.85rem;padding:3px 4px 3px 10px}
@@ -237,6 +242,7 @@ legend{font-size:.8rem;font-weight:700;color:var(--muted);padding:0 6px}
   .ed-fr{grid-template-columns:1fr 1fr 34px}
   .ed-di{grid-template-columns:1fr 1fr 74px;grid-template-areas:"a a e" "b c d"}
   .ed-di>:nth-child(1){grid-area:a} .ed-di>:nth-child(2){grid-area:b} .ed-di>:nth-child(3){grid-area:c} .ed-di>:nth-child(4){grid-area:d} .ed-di>:nth-child(5){grid-area:e;justify-self:end}
+  .ed-di{grid-template-areas:"a a e" "b c d" "f f f"} .ed-di>:nth-child(6){grid-area:f}
   .row{grid-template-columns:1fr auto}
   .pos{display:none}
 }
@@ -330,16 +336,22 @@ const FAMILIAS=[
 function corTexto(hex){const c=[1,3,5].map(i=>{const v=parseInt(hex.slice(i,i+2),16)/255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)}),L=.2126*c[0]+.7152*c[1]+.0722*c[2];
   return (L+.05)/.05>=1.05/(L+.05)?"#000":"#fff"}
 const PALETA={};FAMILIAS.forEach(f=>{for(let i=0;i<6;i+=2)PALETA[f[i]]=[f[i+1],corTexto(f[i+1])]});
-const STATUS_CLS={"Trabalho":"s-trab","Novo":"s-novo","Atrasado":"s-atr","Revisão vencida":"s-venc","Em andamento":"s-and","Mensal":"s-mes","Longo prazo":"s-lon","Concluído":"s-conc"};
+const STATUS_CLS={"Trabalho":"s-trab","Novo":"s-novo","Atrasado":"s-atr","Revisão vencida":"s-venc","Em andamento":"s-and","Mensal":"s-mes","Longo prazo":"s-lon","Concluído":"s-conc","Só revisão":"s-lon"};
 const PRIO_NOMES=["Novo","Atrasado","Revisão vencida","Em andamento","Mensal","Longo prazo"];
 const CAMPOS_REV=[["estudo1","1º estudo"],["rev7","Rev. 7 dias"],["rev15","Rev. 15 dias"],["rev30","Rev. 30 dias"],["revMensal","Rev. mensal (última)"],["rev6m","Rev. 6 meses"],["rev1a","Rev. 1 ano (última)"]];
 const CAMPO_DO_TIPO={"7 dias":"rev7","15 dias":"rev15","30 dias":"rev30","Mensal":"revMensal","6 meses":"rev6m","1 ano":"rev1a"};
 
 const DEFAULT_CONFIG={diasNovo:7,prioridade:{"Novo":1,"Atrasado":2,"Revisão vencida":3,"Em andamento":4,"Mensal":5,"Longo prazo":6},
-  intervalos:[7,15,30,30],mesesMensal:6,mesesSem:6,mesesAno:12,
+  intervalos:[7,15,30,30],mesesMensal:6,mesesSem:6,mesesAno:12,mesesPassou:6,
   frentes:[{nome:"Faculdade",cor:"Orquídea clara"}],disciplinas:[],origens:["Aula","Vídeo Aula","Teoria (PDF)","Trabalho","Prova"],horarios:[]};
 
-let config=clone(DEFAULT_CONFIG), conteudos=[], sessoes=[], tab="agenda", filtro={q:"",frente:"",disc:"",status:"pendentes"};
+let config=clone(DEFAULT_CONFIG), conteudos=[], sessoes=[], tab="agenda", filtro={q:"",frente:"",disc:"",status:"pendentes",modo:"estudo"};
+/* disciplina "já passei": sai da semana e vai para a lista de revisões, sem frequência */
+const soRev=nome=>!!(config.disciplinas.find(d=>d.nome===nome)||{}).revisao;
+const temPassou=()=>config.disciplinas.some(d=>d.revisao);
+const CAMPOS_VISTO=["estudo1","rev7","rev15","rev30","revMensal","rev6m","rev1a","revLivre","questoes"];
+function ultimoVisto(c){const ns=CAMPOS_VISTO.map(k=>ser(c[k])).filter(n=>n!=null);return ns.length?Math.max(...ns):null}
+function haQuanto(d){if(d<=0)return"hoje";if(d===1)return"ontem";if(d<45)return"há "+d+" dias";const m=Math.round(d/30.4);return m<12?"há "+m+" meses":"há "+(Math.round(m/12*10)/10).toString().replace(".",",")+(m<18?" ano":" anos")}
 
 function corDisc(nome){const d=config.disciplinas.find(x=>x.nome===nome);
   let c=d&&d.cor; if(!c){const f=config.frentes.find(x=>x.nome===(d?d.frente:nome));c=f&&f.cor}
@@ -350,7 +362,11 @@ function chip(txt,cor){cor=cor||["var(--soft)","var(--ink)"];return `<span class
 const stChip=st=>`<span class="st ${STATUS_CLS[st]||""}">${esc(st)}</span>`;
 
 /* ================= regras (iguais às da planilha) ================= */
-function calc(c,H){
+function calc(c,H){const k=calcBase(c,H);
+  if(k.status==="Concluído"||!soRev(c.disciplina))return k;
+  const u=ultimoVisto(c),lim=u==null?null:edate(u,+config.mesesPassou||6);
+  return {...k,status:"Só revisão",prox:lim,tipo:"",tarefa:u==null?"Nunca estudado":"Visto pela última vez "+haQuanto(H-u),liberado:null,rank:50,sec:u??-1e9,blocos:1,campo:"revLivre",dias:lim==null?null:lim-H,visto:u,sugerida:u==null||lim<=H}}
+function calcBase(c,H){
   const C=config,I=C.intervalos.map(Number),s=k=>ser(c[k]);
   let prox=null,tipo="";
   const e1=s("estudo1");
@@ -401,7 +417,7 @@ function feitosDaSemana(S){return sessoesEntre(S,S+6).map(s=>({key:s.id,...s}))}
 function planoSemana(H,S){
   const fim=S+6,all=calcAll(H),feitos=feitosDaSemana(S),used={};
   feitos.forEach(f=>used[f.cid]=(used[f.cid]||0)+1);
-  return config.disciplinas.map(d=>{
+  return config.disciplinas.filter(d=>!d.revisao).map(d=>{
     const fd=feitos.filter(f=>f.disc===d.nome),falta=Math.max(0,vezes(d)-fd.length);
     const cand=all.filter(x=>x.c.disciplina===d.nome&&x.k.liberado!=null&&x.k.liberado<=fim).sort(cmpKey);
     const itens=[];let n=0;
@@ -514,7 +530,7 @@ async function registra(c){
   if(k.campo)await salvaItens([c]);
   await salvaSessoes([s]);
   const nk=calc(c,H);
-  toast(escolhe(FALAS.elogio,s.id)+" "+(r.min?fmtDur(r.min)+" registrados. ":"")+(k.campo?"Próxima revisão: "+(nk.prox!=null?ddmm(nk.prox):"—")+".":""),()=>{ultimoElogio=0;desfazFeito(s.id,true)},"ok")}
+  toast(escolhe(FALAS.elogio,s.id)+" "+(r.min?fmtDur(r.min)+" registrados. ":"")+(k.status==="Só revisão"?"Revisão registrada.":k.campo?"Próxima revisão: "+(nk.prox!=null?ddmm(nk.prox):"—")+".":""),()=>{ultimoElogio=0;desfazFeito(s.id,true)},"ok")}
 /* estudo sem conteúdo da lista (questões, flashcards, leitura…) */
 async function registraLivre(disc){
   const r=await perguntaTempo({livre:true,disc:disc||(config.disciplinas[0]||{}).nome,min:60});if(!r)return;
@@ -661,6 +677,9 @@ function rAgenda(){
       h+=`</article>`}
     h+=`</div>`}
   if(fora.length)h+=`<div class="panel"><h3>Fora do plano da semana</h3><p class="muted small" style="margin:2px 0 8px">Toque em + para incluir.</p><div class="chips">${fora.map(p=>`<span class="tag">${esc(p.d.nome)}<button type="button" data-vezes="${esc(p.d.nome)}" data-delta="1" aria-label="Incluir ${esc(p.d.nome)}">+</button></span>`).join("")}</div></div>`;
+  if(temPassou()&&!semOff){const rv=all.filter(x=>x.k.status==="Só revisão"),sug=rv.filter(x=>x.k.sugerida).length,m=+config.mesesPassou||6;
+    h+=`<div class="panel revbox"><div><h3>Matérias que já passei</h3><p class="muted small" style="margin:2px 0 0">${rv.length} conteúdo${rv.length===1?"":"s"} fora da semana. ${sug?`<b>${sug}</b> sem ver há mais de ${m} meses: revise quando quiser.`:`Tudo visto nos últimos ${m} meses.`}</p></div>
+      <button class="btn ghost sm" type="button" data-act="verRev">Ver revisões</button></div>`}
   h+=`<p class="muted small" style="margin:0">Estudou outra coisa? Marque em <b>Conteúdos</b> com “✓ Hoje”: conta nesta semana.</p>`;
   el.innerHTML=h;
 }
@@ -668,36 +687,50 @@ function rAgenda(){
 function rConteudos(){
   const el=$("tab-conteudos"),H=H0();
   if(vazio()){el.innerHTML=cardImportar();return}
-  const discs=config.disciplinas.filter(d=>!filtro.frente||d.frente===filtro.frente);
+  if(!temPassou())filtro.modo="estudo";
+  const rev=filtro.modo==="rev";
+  if(rev&&!["","sugerida"].includes(filtro.status))filtro.status="";
+  if(!rev&&["sugerida"].includes(filtro.status))filtro.status="pendentes";
+  const discs=config.disciplinas.filter(d=>(!filtro.frente||d.frente===filtro.frente)&&!!d.revisao===rev);
+  if(filtro.disc&&soRev(filtro.disc)!==rev)filtro.disc="";
   const F=fila(H),q=filtro.q.trim().toLowerCase();
+  const nRev=F.filter(x=>x.k.status==="Só revisão").length;
   const lista=F.filter(x=>{
-    if(filtro.status==="pendentes"&&x.k.status==="Concluído")return false;
-    if(filtro.status&&filtro.status!=="pendentes"&&x.k.status!==filtro.status)return false;
+    if(soRev(x.c.disciplina)!==rev)return false;
+    if(rev&&x.k.status!=="Só revisão")return false;
+    if(rev&&filtro.status==="sugerida"&&!x.k.sugerida)return false;
+    if(!rev&&filtro.status==="pendentes"&&x.k.status==="Concluído")return false;
+    if(!rev&&filtro.status&&filtro.status!=="pendentes"&&x.k.status!==filtro.status)return false;
     if(filtro.frente&&frenteDe(x.c.disciplina)!==filtro.frente)return false;
     if(filtro.disc&&x.c.disciplina!==filtro.disc)return false;
     if(q&&!(x.c.conteudo+" "+x.c.disciplina+" "+(x.c.origem||"")+" "+(x.c.obs||"")).toLowerCase().includes(q))return false;
     return true});
   const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`;
-  let h=`<div class="sec-head"><h2>Conteúdos <span class="muted num" style="font-weight:500">${lista.length}</span></h2><span class="muted small">Na ordem do que estudar primeiro</span></div>
+  const m=+config.mesesPassou||6;
+  let h=`${temPassou()?`<div class="seg seg-full" style="margin-bottom:10px"><button type="button" data-modo="estudo" aria-pressed="${!rev}">Estudando</button><button type="button" data-modo="rev" aria-pressed="${rev}">Já passei · revisões <span class="num">${nRev}</span></button></div>`:""}
+  <div class="sec-head"><h2>${rev?"Revisões":"Conteúdos"} <span class="muted num" style="font-weight:500">${lista.length}</span></h2><span class="muted small">${rev?"Do que você viu há mais tempo":"Na ordem do que estudar primeiro"}</span></div>
+  ${rev?`<p class="muted small" style="margin:-4px 0 10px">Matérias em que você já passou. Não entram na semana nem têm data: revise quando quiser. Depois de ${m} meses sem ver, o conteúdo fica marcado.</p>`:""}
   <div class="filters">
     <input class="q" id="fQ" type="search" placeholder="Buscar conteúdo…" value="${esc(filtro.q)}">
     <select id="fFr">${opt("","Todas as frentes",filtro.frente)}${config.frentes.map(f=>opt(f.nome,f.nome,filtro.frente)).join("")}</select>
     <select id="fDi">${opt("","Todas as disciplinas",filtro.disc)}${discs.map(d=>opt(d.nome,d.nome,filtro.disc)).join("")}</select>
-    <select id="fSt">${opt("pendentes","Pendentes",filtro.status)}${opt("","Todos",filtro.status)}${["Trabalho",...PRIO_NOMES,"Concluído"].map(s=>opt(s,s,filtro.status)).join("")}</select>
+    <select id="fSt">${rev?opt("","Todos",filtro.status)+opt("sugerida",`Sem ver há ${m}+ meses`,filtro.status)
+      :opt("pendentes","Pendentes",filtro.status)+opt("","Todos",filtro.status)+["Trabalho",...PRIO_NOMES,"Concluído"].map(s=>opt(s,s,filtro.status)).join("")}</select>
   </div><div class="list">`;
   if(!lista.length)h+=`<div class="panel empty">Nada aqui com esses filtros.</div>`;
   lista.forEach((x,i)=>{const c=x.c,k=x.k,cor=corDisc(c.disciplina);
     let quando="";
-    if(k.status==="Trabalho")quando=k.dias<0?`<span class="late">prazo passou</span>`:`prazo ${ddmm(ser(c.prazo))}`;
+    if(k.status==="Só revisão")quando=k.visto==null?"":k.sugerida?`<span class="late">faz tempo</span>`:"em dia";
+    else if(k.status==="Trabalho")quando=k.dias<0?`<span class="late">prazo passou</span>`:`prazo ${ddmm(ser(c.prazo))}`;
     else if(k.prox!=null&&k.status!=="Concluído")quando=k.dias<0?`<span class="late">venceu há ${-k.dias} dia${k.dias===-1?"":"s"}</span>`:k.dias===0?`<span class="late">vence hoje</span>`:`revisar em ${ddmm(k.prox)}`;
     else if(k.status==="Novo"||k.status==="Atrasado")quando=c.data?"aula "+ddmm(ser(c.data)):"";
-    const quick=k.campo?`<button class="btn ghost sm" type="button" data-rapido="${c.id}" title="Registrar com a data de hoje">✓ Hoje</button>`:"";
+    const quick=k.campo?`<button class="btn ghost sm" type="button" data-rapido="${c.id}" title="Registrar com a data de hoje">${rev?"✓ Revisei":"✓ Hoje"}</button>`:"";
     h+=`<div class="row" role="button" tabindex="0" data-abrir="${c.id}" style="--c:${cor?cor[0]:"var(--line)"}">
       <div class="pos">${i+1}</div>
       <div class="row-main"><div class="row-title">${esc(c.conteudo)}</div>
         <div class="row-sub">${chip(c.disciplina||"(sem disciplina)",cor)}<span>${esc(c.origem||"")}</span>${k.pct!=null?`<span>· ${Math.round(k.pct*100)}% acerto</span>`:""}</div>
         <div class="row-sub">${esc(k.tarefa)}</div></div>
-      <div class="row-side">${stChip(k.status)}<span class="muted num">${quando}</span>${quick}</div></div>`});
+      <div class="row-side">${rev?"":stChip(k.status)}<span class="muted num">${quando}</span>${quick}</div></div>`});
   h+=`</div>`;el.innerHTML=h;
   const q1=$("fQ");q1.oninput=()=>{filtro.q=q1.value;const p=q1.selectionStart;rConteudos();const n=$("fQ");n.focus();n.setSelectionRange(p,p)};
   $("fFr").onchange=e=>{filtro.frente=e.target.value;if(filtro.disc&&frenteDe(filtro.disc)!==filtro.frente&&filtro.frente)filtro.disc="";rConteudos()};
@@ -789,7 +822,7 @@ function rResumo(){
   }
   h+=`<div><button class="btn ghost sm" type="button" data-livre="">+ Registrar um estudo</button></div>`;
   /* situação dos conteúdos (sempre de hoje) */
-  const all=calcAll(H),sts=["Trabalho",...PRIO_NOMES];
+  const all=calcAll(H),sts=["Trabalho",...PRIO_NOMES,"Só revisão"];
   h+=`<div class="panel"><h3>Conteúdos por situação (hoje)</h3><p class="muted small" style="margin:2px 0 4px">Toque numa situação para ver a lista.</p>`;
   for(const d of config.disciplinas){const xs=all.filter(x=>x.c.disciplina===d.nome),ps=xs.filter(x=>x.k.pct!=null);if(!xs.length)continue;
     h+=`<div class="sit"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center">${chip(d.nome,corDisc(d.nome))}<span class="muted small">${ps.length?Math.round(ps.reduce((t,x)=>t+x.k.pct,0)/ps.length*100)+"% de acerto":""}</span></div>
@@ -828,7 +861,8 @@ function rAjustes(){
       <label class="f"><span>Frente</span><select data-k="frente">${C.frentes.map(f=>opt(f.nome,f.nome,d.frente)).join("")}</select></label>
       <label class="f"><span>Cor</span>${selCor("cd"+i,d.cor,"cor da frente")}</label>
       <label class="f"><span title="Vezes por semana">Vezes</span><input type="number" min="0" max="14" data-k="vezes" value="${vezes(d)}"></label>
-      <button type="button" class="x" data-deldi="${i}" ${usados.has(d.nome)?'disabled title="Tem conteúdos desta disciplina"':""} aria-label="Remover disciplina">×</button></div>`});
+      <button type="button" class="x" data-deldi="${i}" ${usados.has(d.nome)?'disabled title="Tem conteúdos desta disciplina"':""} aria-label="Remover disciplina">×</button>
+      <label class="passou"><input type="checkbox" data-k="revisao" ${d.revisao?"checked":""}> <span><b>Já passei</b> <span class="muted">· sai da semana e vai para Revisões</span></span></label></div>`});
   h+=`<div><button class="btn ghost sm" type="button" data-act="adddi" ${C.frentes.length?"":"disabled"}>+ Disciplina</button></div></div>`;
 
   h+=`<div class="panel ed"><h2>Origens</h2><div class="chips">${C.origens.map((o,i)=>`<span class="tag">${esc(o)}<button type="button" data-delor="${i}" aria-label="Remover ${esc(o)}">×</button></span>`).join("")}</div>
@@ -843,6 +877,7 @@ function rAjustes(){
     <label class="f"><span>Depois, próxima em (meses)</span><input type="number" min="1" data-cfg="mesesSem" value="${C.mesesSem}"></label>
     <label class="f"><span>Depois, a cada (meses)</span><input type="number" min="1" data-cfg="mesesAno" value="${C.mesesAno}"></label>
     <label class="f"><span>Dias que um conteúdo é "novo"</span><input type="number" min="0" data-cfg="diasNovo" value="${C.diasNovo}"></label>
+    <label class="f"><span>Já passei: marcar sem ver há (meses)</span><input type="number" min="1" data-cfg="mesesPassou" value="${+C.mesesPassou||6}"></label>
   </div></div>`;
 
   h+=`<div class="panel ed"><div class="sec-head"><h2>Ordem de prioridade</h2><span class="muted small">1 = primeiro. Trabalhos com prazo ficam sempre no topo.</span></div><div class="grid2">
@@ -863,6 +898,10 @@ function rAjustes(){
       const ms=sessoes.filter(s=>s.disc===velho);ms.forEach(s=>s.disc=novo);
       const mud=conteudos.filter(c=>c.disciplina===velho);mud.forEach(c=>c.disciplina=novo);salvaConfig();rAjustes();if(mud.length)await salvaItens(mud);if(ms.length)await salvaSessoes(ms)};
     row.querySelector("[data-k=frente]").onchange=e=>{d.frente=e.target.value;salvaConfig();rAjustes()};
+    row.querySelector("[data-k=revisao]").onchange=e=>{
+      if(e.target.checked){d.revisao=true;d.vezesAntes=vezes(d);d.vezes=0;toast(d.nome+": saiu da semana. Está em Conteúdos › Já passei.")}
+      else{delete d.revisao;d.vezes=d.vezesAntes||1;delete d.vezesAntes;toast(d.nome+" voltou para a semana ("+d.vezes+"×).")}
+      salvaConfig();rAjustes()};
     row.querySelector("[data-k=vezes]").onchange=e=>{d.vezes=Math.max(0,Math.min(14,Math.round(+e.target.value||0)));salvaConfig();rAjustes()};
     row.querySelector("button.cor").onclick=async()=>{const c=await escolheCor(d.cor,"Usar a cor da frente");if(c==null)return;d.cor=c;salvaConfig();rAjustes()}});
   el.querySelectorAll("[data-cfg]").forEach(inp=>inp.onchange=()=>{const k=inp.dataset.cfg,v=Math.max(+inp.min||0,Math.round(+inp.value||0));
@@ -886,7 +925,7 @@ function abreItem(id){
       <label class="f"><span>Origem</span><select name="origem">${ors.map(o=>opt(o,o,c.origem)).join("")}</select></label>
       ${dt("data","Data da aula / conteúdo")}
     </fieldset>
-    <fieldset><legend>Estudo e revisões (data em que fez)</legend>${CAMPOS_REV.map(([k,t])=>dt(k,t)).join("")}</fieldset>
+    <fieldset><legend>Estudo e revisões (data em que fez)</legend>${CAMPOS_REV.map(([k,t])=>dt(k,t)).join("")}${soRev(c.disciplina)||c.revLivre?dt("revLivre","Última revisão"):""}</fieldset>
     <fieldset><legend>Questões</legend>${dt("questoes","Data das questões")}
       <label class="f"><span>Acertos (ex.: 5/10)</span><input name="acertos" value="${esc(c.acertos||"")}" inputmode="numeric" placeholder="5/10"></label>
       <label class="f full"><span>Observações</span><textarea name="obs">${esc(c.obs||"")}</textarea></label></fieldset>
@@ -897,10 +936,10 @@ function abreItem(id){
       <div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-fechar>Cancelar</button><button class="btn" id="okBtn">Salvar</button></div></div>`;
   const ler=()=>{const o={...c};new FormData(f).forEach((v,k)=>{o[k]=typeof v==="string"?v.trim():v});o.blocosSemana=o.blocosSemana===""?null:+o.blocosSemana;return o};
   const atualiza=()=>{const o=ler(),H=H0(),k=calc(o,H);
-    $("calcBox").innerHTML=`${stChip(k.status)}<span>${esc(k.tarefa||"Concluído")}</span>${k.prox!=null&&k.status!=="Concluído"?`<span class="muted">Próxima revisão: <b class="num">${ddmm(k.prox)}</b>${k.dias<0?` (venceu há ${-k.dias}d)`:""}</span>`:""}${k.pct!=null?`<span class="muted">${Math.round(k.pct*100)}% de acerto</span>`:""}
+    $("calcBox").innerHTML=`${stChip(k.status)}<span>${esc(k.tarefa||"Concluído")}</span>${k.status==="Só revisão"?"":k.prox!=null&&k.status!=="Concluído"?`<span class="muted">Próxima revisão: <b class="num">${ddmm(k.prox)}</b>${k.dias<0?` (venceu há ${-k.dias}d)`:""}</span>`:""}${k.pct!=null?`<span class="muted">${Math.round(k.pct*100)}% de acerto</span>`:""}
       ${(()=>{const hs=sessoes.filter(s=>s.cid===c.id);return hs.length?`<span class="muted">Estudado ${hs.length}× · <b class="num">${fmtDur(somaMin(hs))}</b> no total</span>`:""})()}
-      ${k.campo?`<button type="button" class="btn sm" id="hojeBtn" style="margin-left:auto">Registrar ${esc((CAMPOS_REV.find(x=>x[0]===k.campo)||[,""])[1])} hoje</button>`:""}`;
-    const hb=$("hojeBtn");if(hb)hb.onclick=()=>{f.elements[k.campo].value=hojeIso();atualiza()}};
+      ${k.campo?`<button type="button" class="btn sm" id="hojeBtn" style="margin-left:auto">${k.campo==="revLivre"?"Revisei hoje":"Registrar "+esc((CAMPOS_REV.find(x=>x[0]===k.campo)||[,""])[1])+" hoje"}</button>`:""}`;
+    const hb=$("hojeBtn");if(hb)hb.onclick=()=>{const el=f.elements[k.campo];if(el){el.value=hojeIso();atualiza()}}};
   f.oninput=atualiza;atualiza();
   f.querySelectorAll("[data-fechar]").forEach(b=>b.onclick=()=>$("dlg").close());
   const del=$("delBtn");if(del)del.onclick=async()=>{if(del.dataset.ok!=="1"){del.dataset.ok="1";del.textContent="Toque de novo para excluir";return}
@@ -945,13 +984,15 @@ document.addEventListener("click",async e=>{
   if(t.dataset.vezes){mudaVezes(t.dataset.vezes,+t.dataset.delta);return}
   if(t.dataset.sem){semOff=+t.dataset.sem;render();return}
   if(t.dataset.abrir){abreItem(t.dataset.abrir);return}
-  if(t.dataset.ver){filtro={q:"",frente:"",disc:"",status:t.dataset.ver};tab="conteudos";window.scrollTo(0,0);render();return}
-  if(t.dataset.verdisc){filtro={q:"",frente:"",disc:t.dataset.verdisc,status:t.dataset.verst};tab="conteudos";window.scrollTo(0,0);render();return}
+  if(t.dataset.ver){filtro={q:"",frente:"",disc:"",status:t.dataset.ver,modo:"estudo"};tab="conteudos";window.scrollTo(0,0);render();return}
+  if(t.dataset.verdisc){const r=soRev(t.dataset.verdisc);filtro={q:"",frente:"",disc:t.dataset.verdisc,status:r?"":t.dataset.verst,modo:r?"rev":"estudo"};tab="conteudos";window.scrollTo(0,0);render();return}
+  if(t.dataset.modo){filtro={...filtro,modo:t.dataset.modo,disc:"",status:t.dataset.modo==="rev"?"":"pendentes"};rConteudos();return}
   if(t.dataset.delfr){config.frentes.splice(+t.dataset.delfr,1);salvaConfig();rAjustes();return}
   if(t.dataset.deldi){config.disciplinas.splice(+t.dataset.deldi,1);salvaConfig();rAjustes();return}
   if(t.dataset.delor){config.origens.splice(+t.dataset.delor,1);salvaConfig();rAjustes();return}
   const a=t.dataset.act;
   if(a==="miau"){falaN++;rAgenda();return}
+  if(a==="verRev"){filtro={q:"",frente:"",disc:"",status:"",modo:"rev"};tab="conteudos";window.scrollTo(0,0);render();return}
   if(a==="todosAss"){prog.todosAss=!prog.todosAss;rResumo();return}
   if(a==="todosHist"){prog.todosHist=!prog.todosHist;rResumo();return}
   if(a==="addfr"){let n="Nova frente",i=2;while(config.frentes.some(f=>f.nome===n))n="Nova frente "+i++;config.frentes.push({nome:n,cor:"Lavanda"});salvaConfig();rAjustes()}
