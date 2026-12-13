@@ -238,6 +238,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cel.feito{background:color-mix(in srgb,var(--good) 18%,var(--surface));color:var(--good)}
 .cel.nc{background:color-mix(in srgb,var(--warn) 20%,var(--surface));color:var(--warn)}
 .cel.nc .mk{text-decoration:line-through;text-decoration-thickness:2px}
+.cel .tm{display:block;font-size:.62rem;font-weight:700;line-height:1;margin-top:1px}
 .riscado{text-decoration:line-through;text-decoration-thickness:2px}
 @media (max-width:640px){.cel{height:40px}.reg th:first-child,.reg td:first-child{min-width:130px}}
 
@@ -465,22 +466,26 @@ function planoSemana(H,S){
 /* ================= armazenamento ================= */
 const CFG=window.EST_CONFIG||{};
 const LS="plano-estudos-v1";
-let sb=null,sbUser=null,mode="local",cfgTimer=null;
+let sb=null,sbUser=null,mode="local",cfgTimer=null,pendentes=0;
+const APAG=LS+"-apagados";
+const apagados=()=>{try{return new Set(JSON.parse(localStorage.getItem(APAG))||[])}catch(e){return new Set()}};
+const marcaApagado=id=>{const a=apagados();a.add(id);try{localStorage.setItem(APAG,JSON.stringify([...a]))}catch(e){}};
+const limpaApagado=id=>{const a=apagados();if(a.delete(id))try{localStorage.setItem(APAG,JSON.stringify([...a]))}catch(e){}};
 function marca(ok,msg){const e=$("saveSt");if(ok){const d=new Date();e.textContent="Salvo "+pad(d.getHours())+":"+pad(d.getMinutes())}else e.textContent="⚠️ "+(msg||"Não salvou. Verifique a internet.")}
 function cacheLocal(){try{localStorage.setItem(mode==="sb"?LS+"-sb-"+sbUser.id:LS,JSON.stringify({config,conteudos,sessoes,registros,salvoEm:Date.now()}))}catch(e){}}
 function salvaConfig(){cacheLocal();if(mode!=="sb"){marca(true);return}
   clearTimeout(cfgTimer);$("saveSt").textContent="Salvando…";
   cfgTimer=setTimeout(async()=>{const{error}=await sb.from("estudos").upsert({id:"config",tipo:"config",dados:config,atualizado_em:new Date().toISOString()},{onConflict:"user_id,id"});marca(!error,error&&error.message)},400)}
 async function salvaRows(tipo,lista){cacheLocal();if(mode!=="sb"){marca(true);return true}
-  $("saveSt").textContent="Salvando…";
-  for(let i=0;i<lista.length;i+=500){const{error}=await sb.from("estudos").upsert(lista.slice(i,i+500).map(c=>({id:c.id,tipo,dados:c,atualizado_em:new Date().toISOString()})),{onConflict:"user_id,id"});
+  $("saveSt").textContent="Salvando…";pendentes++;
+  try{for(let i=0;i<lista.length;i+=500){const{error}=await sb.from("estudos").upsert(lista.slice(i,i+500).map(c=>({id:c.id,tipo,dados:c,atualizado_em:new Date().toISOString()})),{onConflict:"user_id,id"});
     if(error){marca(false,error.message);return false}}
-  marca(true);return true}
+  lista.forEach(c=>limpaApagado(c.id));marca(true);return true}finally{pendentes--}}
 const salvaItens=lista=>salvaRows("conteudo",lista);
 const salvaSessoes=lista=>salvaRows("sessao",lista);
 const salvaRegs=lista=>salvaRows("registro",lista);
-async function apagaItem(id){cacheLocal();if(mode!=="sb"){marca(true);return}
-  const{error}=await sb.from("estudos").delete().eq("id",id);marca(!error,error&&error.message)}
+async function apagaItem(id){marcaApagado(id);cacheLocal();if(mode!=="sb"){marca(true);return}
+  pendentes++;try{const{error}=await sb.from("estudos").delete().eq("id",id);if(!error)limpaApagado(id);marca(!error,error&&error.message)}finally{pendentes--}}
 async function substituiTudo(novoCfg,novos,novasSess,novosRegs){
   const antigos=[...conteudos.map(c=>c.id),...sessoes.map(s=>s.id),...registros.map(r=>r.id)];
   config=Object.assign(clone(DEFAULT_CONFIG),novoCfg);conteudos=novos;sessoes=novasSess||[];registros=novosRegs||[];cacheLocal();render();
@@ -498,9 +503,17 @@ async function sbLoad(){
   const c=rows.find(r=>r.id==="config");
   config=Object.assign(clone(DEFAULT_CONFIG),c?c.dados:{});
   conteudos=rows.filter(r=>r.tipo==="conteudo").map(r=>({...r.dados,id:r.id}));
-  sessoes=rows.filter(r=>r.tipo==="sessao").map(r=>({...r.dados,id:r.id}));
-  registros=rows.filter(r=>r.tipo==="registro").map(r=>({...r.dados,id:r.id}));
-  cacheLocal();render()}
+  const ap=apagados();
+  const srvSess=rows.filter(r=>r.tipo==="sessao").map(r=>({...r.dados,id:r.id})).filter(x=>!ap.has(x.id));
+  const srvReg=rows.filter(r=>r.tipo==="registro").map(r=>({...r.dados,id:r.id})).filter(x=>!ap.has(x.id));
+  const faltaSess=sessoes.filter(x=>!ap.has(x.id)&&!srvSess.some(y=>y.id===x.id));
+  const faltaReg=registros.filter(x=>{if(ap.has(x.id))return false;const y=srvReg.find(z=>z.id===x.id);return !y||y.estado!==x.estado||(y.min||0)!==(x.min||0)});
+  sessoes=[...srvSess,...faltaSess];
+  registros=[...srvReg.filter(y=>!faltaReg.some(x=>x.id===y.id)),...faltaReg];
+  cacheLocal();render();
+  if(faltaReg.length)salvaRegs(faltaReg);
+  if(faltaSess.length)salvaSessoes(faltaSess);
+  for(const id of ap)apagaItem(id)}
 async function sbStart(){
   $("loginBox").hidden=true;mostraApp();$("sairBtn").hidden=false;mode="sb";$("storeNote").textContent="Carregando…";
   try{await sbLoad();$("storeNote").textContent="Salvo na sua conta ("+(sbUser.email||"")+"). Abre igual no celular e no computador.";marca(true)}
@@ -513,7 +526,7 @@ function sbLogin(){$("mainWrap").hidden=true;$("tabs").hidden=true;$("novoBtn").
     if(error){$("lgMsg").textContent=/invalid/i.test(error.message)?"E-mail ou senha errados.":"Não deu para entrar: "+error.message;return}
     sbUser=data.user;$("lgMsg").textContent="";sbStart()}}
 function mostraApp(){$("mainWrap").hidden=false;$("tabs").hidden=false;$("novoBtn").hidden=false}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&mode==="sb"&&sbUser&&!$("dlg").open)sbLoad().catch(()=>{});else if(document.visibilityState==="visible")render()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")return;if(mode==="sb"&&sbUser&&!$("dlg").open&&!pendentes)sbLoad().catch(()=>{});else render()});
 
 async function boot(){
   if(CFG.supabaseUrl&&CFG.supabaseKey){
@@ -551,7 +564,7 @@ function perguntaTempo(o){return new Promise(res=>{const f=$("dlgForm"),hoje=hoj
     <div class="qbox" id="qBox" ${o.metodo==="Questões"?"":"hidden"}><span>Acertei</span><input type="number" min="0" max="999" name="acertos" inputmode="numeric" value="${o.acertos??""}" placeholder="7"><span>de</span><input type="number" min="0" max="999" name="total" inputmode="numeric" value="${o.total??""}" placeholder="10"><span>questões</span></div>
     <p class="small muted" style="margin:0;font-weight:600">Quanto tempo?</p>
     <div class="tempos">${T.map(m=>`<button type="button" class="btn ${m===min?"":"ghost"}" data-min="${m}">${fmtDur(m)}</button>`).join("")}</div>
-    <div class="grid2"><label class="f"><span>Ou digite (minutos)</span><input type="number" min="0" max="900" step="5" name="min" value="${o.min??""}" placeholder="ex.: 50"></label>
+    <div class="grid2"><label class="f"><span>Ou digite (minutos)</span><input type="number" min="0" max="900" step="1" name="min" value="${o.min??""}" placeholder="ex.: 36 ou 77"></label>
       <label class="f"><span>Dia</span><input type="date" name="data" value="${esc(o.data||hoje)}" max="${hoje}"></label></div>
     <div class="dlg-foot"><div>${o.editar?`<button type="button" class="btn danger sm" id="delBtn">Excluir</button>`:""}</div>
       <div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-fechar>Cancelar</button><button class="btn">Salvar</button></div></div>`;
@@ -800,16 +813,43 @@ function regPrioridade(cid,S){
    marcação naquela semana — nem X nem X riscado. Não vira prioridade. */
 function regSemMarca(cid,S){return regDaSemana(cid,S).length===0}
 function regEncerrada(S){return S+6<H0()}
+const regSessId=id=>"sess-"+id;
+function perguntaTempoRegistro(c,data,estado,minAtual){return new Promise(res=>{const f=$("dlgForm");
+  const h0=minAtual?Math.floor(minAtual/60):"",m0=minAtual?minAtual%60:"";
+  f.innerHTML=`<div class="dlg-h"><h2>Quanto tempo você estudou?</h2><button type="button" class="x" data-fechar aria-label="Fechar">×</button></div>
+    <p style="margin:0"><b>${esc(c.conteudo)}</b><br><span class="muted small">${esc(c.disciplina)} · ${ddmm(ser(data))} · ${estado==="feito"?"concluí":"comecei, não concluí"}</span></p>
+    <p class="muted small" style="margin:0">O tempo entra no Progresso mesmo sem terminar o assunto, e não mexe nas revisões.</p>
+    <div class="grid2"><label class="f"><span>Horas</span><input type="number" min="0" max="15" step="1" name="horas" inputmode="numeric" value="${h0}" placeholder="1"></label>
+      <label class="f"><span>Minutos</span><input type="number" min="0" max="59" step="1" name="mins" inputmode="numeric" value="${m0}" placeholder="17"></label></div>
+    <div class="dlg-foot"><span></span><div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-fechar>Agora não</button><button class="btn">Salvar tempo</button></div></div>`;
+  let feito=false;const fim=v=>{if(feito)return;feito=true;$("dlg").close();res(v)};
+  f.oninput=null;
+  f.querySelectorAll("[data-fechar]").forEach(b=>b.onclick=()=>fim(null));
+  f.onsubmit=e=>{e.preventDefault();const fd=new FormData(f);
+    fim(Math.max(0,Math.round((+fd.get("horas")||0)*60+(+fd.get("mins")||0))))};
+  $("dlg").onclose=()=>fim(null);$("dlg").showModal();
+  setTimeout(()=>f.elements.horas.focus(),30)})}
 async function marcaRegistro(chave){
   const p=chave.indexOf("|"),cid=chave.slice(0,p),data=chave.slice(p+1);if(!cid||!data)return;
   const atual=regEstado(cid,data);
   const proximo=atual===""?"feito":atual==="feito"?"nao-concluido":"";
-  const id=regId(cid,data);
-  if(proximo===""){registros=registros.filter(r=>r.id!==id);cacheLocal();rRegistro();await apagaItem(id);return}
-  const row={id,conteudoId:cid,data,estado:proximo};
+  const id=regId(cid,data),sid=regSessId(id);
+  if(proximo===""){registros=registros.filter(r=>r.id!==id);sessoes=sessoes.filter(x=>x.id!==sid);
+    cacheLocal();rRegistro();await apagaItem(id);await apagaItem(sid);return}
+  const c=byId(cid);if(!c)return;
+  const antes=regDo(cid,data);
+  const row={id,conteudoId:cid,data,estado:proximo,min:antes?antes.min||0:0};
   const ex=registros.findIndex(r=>r.id===id);
   if(ex>=0)registros[ex]=row;else registros.push(row);
   cacheLocal();rRegistro();await salvaRegs([row]);
+  const min=await perguntaTempoRegistro(c,data,proximo,row.min);
+  if(min==null)return;
+  row.min=min;cacheLocal();await salvaRegs([row]);
+  const s={id:sid,ts:Date.now(),data,cid,disc:c.disciplina,titulo:c.conteudo,origem:c.origem||"",
+    tarefa:proximo==="feito"?"Registro: concluído":"Registro: não concluído",campo:"",ant:"",min,metodo:"",acertos:null,total:null,reg:id};
+  if(min>0){const i=sessoes.findIndex(x=>x.id===sid);if(i>=0)sessoes[i]=s;else sessoes.push(s);
+    cacheLocal();rRegistro();await salvaSessoes([s])}
+  else{sessoes=sessoes.filter(x=>x.id!==sid);cacheLocal();rRegistro();await apagaItem(sid)}
 }
 function rRegistro(){
   const el=$("tab-registro"),H=H0();
@@ -825,7 +865,7 @@ function rRegistro(){
     <div><div class="big num">${feitos} concluídos · ${ncs} não concluídos</div>
     <div class="small" style="opacity:.9">O que você realmente fez em cada dia — a agenda é só o plano.</div></div></div>`;
   h+=`<div class="panel"><p class="legenda" style="margin:0"><span class="cel feito" aria-hidden="true"><span class="mk">X</span></span><b>X</b> = concluí &nbsp;<span class="cel nc" aria-hidden="true"><span class="mk">X</span></span><b><span class="riscado">X</span></b> = comecei, mas não concluí &nbsp;<span class="cel" aria-hidden="true"></span> vazio = não tentei</p>
-    <p class="muted small" style="margin:6px 0 0">Toque numa célula para mudar: vazio → X → X riscado → vazio. Um assunto que só teve X riscado na semana passada aparece como <span class="tag prio">Prioridade</span> nesta semana, até você concluir. Numa semana já passada, o assunto sem nenhuma marca fica com o nome riscado.</p></div>`;
+    <p class="muted small" style="margin:6px 0 0">Toque numa célula para mudar: vazio → X → X riscado → vazio. Ao marcar, você diz quanto tempo estudou — o tempo aparece na célula e entra no Progresso, mesmo sem terminar o assunto. Um assunto que só teve X riscado na semana passada aparece como <span class="tag prio">Prioridade</span> nesta semana, até você concluir. Numa semana já passada, o assunto sem nenhuma marca fica com o nome riscado.</p></div>`;
   const ordemDisc={};config.disciplinas.forEach((d,i)=>ordemDisc[d.nome]=i);
   const ativos=config.disciplinas.filter(d=>!d.revisao);
   const todos=calcAll(H);
@@ -843,7 +883,8 @@ function rRegistro(){
     t+=`<tr class="reg-grp"><td colspan="8">${chip(g.nome,g.cor)} <span class="muted small">${g.rs.length} assunto${g.rs.length>1?"s":""}</span></td></tr>`;
     for(const x of g.rs){const c=x.c,prio=regPrioridade(c.id,S),risc=encerrada&&regSemMarca(c.id,S);
       t+=`<tr><td class="reg-assunto"><div class="reg-t${risc?" riscado":""}">${esc(c.conteudo)}</div>${c.origem?`<div class="muted small">${esc(c.origem)}</div>`:""}${prio?`<span class="tag prio">Prioridade</span>`:""}</td>${dias.map(n=>{const dIso=iso(n),st=regEstado(c.id,dIso);
-        return `<td class="${n===H?"hoje":""}"><button type="button" class="cel${st==="feito"?" feito":st==="nao-concluido"?" nc":""}" data-reg="${esc(c.id)}|${dIso}" aria-label="${esc(c.conteudo)} — ${DIAS[wd(n)-1]} ${ddmm(n)}: ${st==="feito"?"concluído":st==="nao-concluido"?"não concluído":"vazio"}">${st?`<span class="mk">X</span>`:""}</button></td>`}).join("")}</tr>`}
+        const rr=regDo(c.id,dIso),tm=rr&&rr.min?fmtDur(rr.min):"";
+        return `<td class="${n===H?"hoje":""}"><button type="button" class="cel${st==="feito"?" feito":st==="nao-concluido"?" nc":""}" data-reg="${esc(c.id)}|${dIso}" aria-label="${esc(c.conteudo)} — ${DIAS[wd(n)-1]} ${ddmm(n)}: ${st==="feito"?"concluído":st==="nao-concluido"?"não concluído":"vazio"}${tm?", "+tm+" estudados":""}">${st?`<span class="mk">X</span>${tm?`<span class="tm num">${tm}</span>`":""}`":""}</button></td>`}).join("")}</tr>`}
   }
   t+=`</tbody></table></div></div>`;
   el.innerHTML=h+t;
