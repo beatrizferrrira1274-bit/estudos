@@ -508,8 +508,10 @@ async function sbLoad(){
   const srvReg=rows.filter(r=>r.tipo==="registro").map(r=>({...r.dados,id:r.id})).filter(x=>!ap.has(x.id));
   /* marcações guardadas neste aparelho entram no merge, mesmo abrindo aba nova */
   try{const d=JSON.parse(localStorage.getItem(LS+"-sb-"+sbUser.id));if(d){(d.registros||[]).forEach(r=>{if(r&&r.id&&!registros.some(x=>x.id===r.id))registros.push(r)});(d.sessoes||[]).forEach(s=>{if(s&&s.id&&!sessoes.some(x=>x.id===s.id))sessoes.push(s)})}}catch(_){}
-  const faltaSess=sessoes.filter(x=>!ap.has(x.id)&&!srvSess.some(y=>y.id===x.id));
-  const faltaReg=registros.filter(x=>{if(ap.has(x.id))return false;const y=srvReg.find(z=>z.id===x.id);return !y||y.estado!==x.estado||(y.min||0)!==(x.min||0)});
+  /* só tenta salvar de novo o que é recente: aba antiga aberta não ressuscita o que foi apagado em outro aparelho */
+  const recente=ts=>ts&&Date.now()-ts<15*60*1000;
+  const faltaSess=sessoes.filter(x=>!ap.has(x.id)&&recente(x.ts)&&!srvSess.some(y=>y.id===x.id));
+  const faltaReg=registros.filter(x=>{if(ap.has(x.id)||!recente(x.ts))return false;const y=srvReg.find(z=>z.id===x.id);return !y||y.estado!==x.estado||(y.min||0)!==(x.min||0)});
   sessoes=[...srvSess,...faltaSess];
   registros=[...srvReg.filter(y=>!faltaReg.some(x=>x.id===y.id)),...faltaReg];
   cacheLocal();render();
@@ -845,7 +847,7 @@ async function marcaRegistro(chave){
     cacheLocal();rRegistro();await apagaItem(id);await apagaItem(sid);return}
   const c=byId(cid);if(!c)return;
   const antes=regDo(cid,data);
-  const row={id,conteudoId:cid,data,estado:proximo,min:antes?antes.min||0:0};
+  const row={id,conteudoId:cid,data,estado:proximo,min:antes?antes.min||0:0,ts:Date.now()};
   const ex=registros.findIndex(r=>r.id===id);
   if(ex>=0)registros[ex]=row;else registros.push(row);
   cacheLocal();rRegistro();await salvaRegs([row]);
