@@ -597,12 +597,17 @@ function aplicaQuestoes(c,s){if(!c||!s.total)return false;s.antAc=c.acertos||"";
 function desfazQuestoes(c,s){if(!c||!s.total||c.acertos!==(s.acertos||0)+"/"+s.total)return false;c.acertos=s.antAc||"";c.questoes=s.antQd||"";return true}
 const ultimoMetodo=disc=>{const s=[...sessoes].reverse().find(x=>x.disc===disc&&x.metodo);return s?s.metodo:""};
 async function registra(c){
-  const r=await perguntaTempo({titulo:c.conteudo,disc:c.disciplina,min:ultimoMin(c.disciplina),metodo:ultimoMetodo(c.disciplina)});if(!r)return;
+  const regSess=sessoes.find(x=>x.reg&&x.cid===c.id&&x.data===hojeIso());
+  const r=await perguntaTempo({titulo:c.conteudo,disc:c.disciplina,min:regSess?regSess.min:ultimoMin(c.disciplina),metodo:ultimoMetodo(c.disciplina)});if(!r)return;
   const H=H0(),k=calc(c,H),antes=clone(c);
   if(k.campo)c[k.campo]=r.data;
   const s={id:uid("s"),ts:Date.now(),data:r.data,cid:c.id,disc:c.disciplina,titulo:c.conteudo,origem:c.origem||"",tarefa:k.tarefa,campo:k.campo||"",ant:k.campo?(antes[k.campo]||""):"",min:r.min,metodo:r.metodo||"",acertos:r.acertos,total:r.total};
   const mq=aplicaQuestoes(c,s);
-  sessoes.push(s);ultimoElogio=Date.now();falaN++;render();
+  sessoes.push(s);
+  /* tempo já lançado no Registro hoje é o mesmo estudo: não duplica */
+  if(regSess&&r.data===regSess.data){sessoes=sessoes.filter(x=>x!==regSess);
+    const row=registros.find(x=>x.id===regSess.reg);if(row){row.min=r.min;salvaRegs([row])}apagaItem(regSess.id)}
+  ultimoElogio=Date.now();falaN++;render();
   if(k.campo||mq)await salvaItens([c]);
   await salvaSessoes([s]);
   const nk=calc(c,H);
@@ -844,9 +849,13 @@ async function marcaRegistro(chave){
   const ex=registros.findIndex(r=>r.id===id);
   if(ex>=0)registros[ex]=row;else registros.push(row);
   cacheLocal();rRegistro();await salvaRegs([row]);
-  const min=await perguntaTempoRegistro(c,data,proximo,row.min);
+  const outra=sessoes.find(x=>x.cid===cid&&x.data===data&&x.id!==sid&&!x.reg);
+  const min=await perguntaTempoRegistro(c,data,proximo,row.min||(outra?outra.min:0));
   if(min==null)return;
   row.min=min;cacheLocal();await salvaRegs([row]);
+  /* já marcou Feito na Semana neste dia: é o mesmo estudo, o tempo não duplica */
+  if(outra){outra.min=min;sessoes=sessoes.filter(x=>x.id!==sid);
+    cacheLocal();rRegistro();await salvaSessoes([outra]);await apagaItem(sid);return}
   const s={id:sid,ts:Date.now(),data,cid,disc:c.disciplina,titulo:c.conteudo,origem:c.origem||"",
     tarefa:proximo==="feito"?"Registro: concluído":"Registro: não concluído",campo:"",ant:"",min,metodo:"",acertos:null,total:null,reg:id};
   if(min>0){const i=sessoes.findIndex(x=>x.id===sid);if(i>=0)sessoes[i]=s;else sessoes.push(s);
@@ -867,7 +876,7 @@ function rRegistro(){
     <div><div class="big num">${feitos} concluídos · ${ncs} não concluídos</div>
     <div class="small" style="opacity:.9">O que você realmente fez em cada dia — a agenda é só o plano.</div></div></div>`;
   h+=`<div class="panel"><p class="legenda" style="margin:0"><span class="cel feito" aria-hidden="true"><span class="mk">X</span></span><b>X</b> = concluí &nbsp;<span class="cel nc" aria-hidden="true"><span class="mk">X</span></span><b><span class="riscado">X</span></b> = comecei, mas não concluí &nbsp;<span class="cel" aria-hidden="true"></span> vazio = não tentei</p>
-    <p class="muted small" style="margin:6px 0 0">Toque numa célula para mudar: vazio → X → X riscado → vazio. Ao marcar, você diz quanto tempo estudou — o tempo aparece na célula e entra no Progresso, mesmo sem terminar o assunto. Um assunto que só teve X riscado na semana passada aparece como <span class="tag prio">Prioridade</span> nesta semana, até você concluir. Numa semana já passada, o assunto sem nenhuma marca fica com o nome riscado.</p></div>`;
+    <p class="muted small" style="margin:6px 0 0">Toque numa célula para mudar: vazio → X → X riscado → vazio. Ao marcar, você diz quanto tempo estudou — o tempo aparece na célula e entra no Progresso, mesmo sem terminar o assunto. Se você já marcou Feito na Semana, é o mesmo estudo — o tempo não duplica. Um assunto que só teve X riscado na semana passada aparece como <span class="tag prio">Prioridade</span> nesta semana, até você concluir. Numa semana já passada, o assunto sem nenhuma marca fica com o nome riscado.</p></div>`;
   const ordemDisc={};config.disciplinas.forEach((d,i)=>ordemDisc[d.nome]=i);
   const ativos=config.disciplinas.filter(d=>!d.revisao);
   const todos=calcAll(H);
