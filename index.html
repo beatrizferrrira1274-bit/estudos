@@ -884,7 +884,7 @@ function rRegistro(){
     for(const x of g.rs){const c=x.c,prio=regPrioridade(c.id,S),risc=encerrada&&regSemMarca(c.id,S);
       t+=`<tr><td class="reg-assunto"><div class="reg-t${risc?" riscado":""}">${esc(c.conteudo)}</div>${c.origem?`<div class="muted small">${esc(c.origem)}</div>`:""}${prio?`<span class="tag prio">Prioridade</span>`:""}</td>${dias.map(n=>{const dIso=iso(n),st=regEstado(c.id,dIso);
         const rr=regDo(c.id,dIso),tm=rr&&rr.min?fmtDur(rr.min):"";
-        return `<td class="${n===H?"hoje":""}"><button type="button" class="cel${st==="feito"?" feito":st==="nao-concluido"?" nc":""}" data-reg="${esc(c.id)}|${dIso}" aria-label="${esc(c.conteudo)} — ${DIAS[wd(n)-1]} ${ddmm(n)}: ${st==="feito"?"concluído":st==="nao-concluido"?"não concluído":"vazio"}${tm?", "+tm+" estudados":""}">${st?`<span class="mk">X</span>${tm?`<span class="tm num">${tm}</span>`":""}`":""}</button></td>`}).join("")}</tr>`}
+        return `<td class="${n===H?"hoje":""}"><button type="button" class="cel${st==="feito"?" feito":st==="nao-concluido"?" nc":""}" data-reg="${esc(c.id)}|${dIso}" aria-label="${esc(c.conteudo)} — ${DIAS[wd(n)-1]} ${ddmm(n)}: ${st==="feito"?"concluído":st==="nao-concluido"?"não concluído":"vazio"}${tm?", "+tm+" estudados":""}">${st?`<span class="mk">X</span>${tm?`<span class="tm num">${tm}</span>`:""}`:""}`</button></td>`}).join("")}</tr>`}
   }
   t+=`</tbody></table></div></div>`;
   el.innerHTML=h+t;
