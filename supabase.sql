@@ -3,7 +3,7 @@
 create table if not exists public.estudos (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id text not null,
-  tipo text not null check (tipo in ('config', 'conteudo', 'sessao')),
+  tipo text not null check (tipo in ('config', 'conteudo', 'sessao', 'registro')),
   dados jsonb not null,
   atualizado_em timestamptz not null default now(),
   primary key (user_id, id)
@@ -24,3 +24,6 @@ create policy "ler os meus" on public.estudos for select to authenticated using 
 create policy "criar os meus" on public.estudos for insert to authenticated with check (auth.uid() = user_id);
 create policy "alterar os meus" on public.estudos for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "apagar os meus" on public.estudos for delete to authenticated using (auth.uid() = user_id);
+-- Se a tabela já existia sem 'registro', rode também:
+-- alter table public.estudos drop constraint estudos_tipo_check;
+-- alter table public.estudos add constraint estudos_tipo_check check (tipo in ('config', 'conteudo', 'sessao', 'registro'));
