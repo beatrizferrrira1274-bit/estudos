@@ -531,7 +531,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState!==
 async function boot(){
   if(CFG.supabaseUrl&&CFG.supabaseKey){
     if(!window.supabase){$("storeNote").textContent="Sem internet para carregar. Tente de novo.";return}
-    sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:"mf-bea-auth"}});
+    try{localStorage.removeItem("mf-bea-auth")}catch(e){} sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storage:window.sessionStorage,storageKey:"mf-bea-auth"}});
     $("sairBtn").onclick=async()=>{await sb.auth.signOut();location.reload()};
     const{data}=await sb.auth.getSession();
     if(data&&data.session){sbUser=data.session.user;sbStart()}else sbLogin();
