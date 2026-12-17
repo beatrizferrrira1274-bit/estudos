@@ -394,6 +394,9 @@ function corDisc(nome){const d=config.disciplinas.find(x=>x.nome===nome);
   return PALETA[c]||null}
 function corFrente(nome){const f=config.frentes.find(x=>x.nome===nome);return PALETA[f&&f.cor]||null}
 const frenteDe=disc=>{const d=config.disciplinas.find(x=>x.nome===disc);return d?d.frente:""};
+/* divisão dentro da frente (ex.: Faculdade → 6º período): frente sem divisão continua como antes */
+const divisoesDe=fr=>{const f=config.frentes.find(x=>x.nome===fr);return (f&&f.divisoes)||[]};
+const divisaoDe=disc=>{const d=config.disciplinas.find(x=>x.nome===disc);return d?(d.divisao||""):""};
 function chip(txt,cor){cor=cor||["var(--soft)","var(--ink)"];return `<span class="chip" style="background:${cor[0]};color:${cor[1]}">${esc(txt)}</span>`}
 const stChip=st=>`<span class="st ${STATUS_CLS[st]||""}">${esc(st)}</span>`;
 
@@ -1080,12 +1083,15 @@ function rAjustes(){
   C.frentes.forEach((f,i)=>{const emUso=C.disciplinas.some(d=>d.frente===f.nome);
     h+=`<div class="ed-row ed-fr" data-fi="${i}"><label class="f"><span>Nome</span><input data-k="nome" value="${esc(f.nome)}"></label>
       <label class="f"><span>Cor</span>${selCor("cf"+i,f.cor)}</label>
-      <button type="button" class="x" data-delfr="${i}" ${emUso?'disabled title="Tem disciplinas nesta frente"':""} aria-label="Remover frente">×</button></div>`});
+      <button type="button" class="x" data-delfr="${i}" ${emUso?'disabled title="Tem disciplinas nesta frente"':""} aria-label="Remover frente">×</button>
+      <div class="f full"><span>Divisões (ex.: períodos)</span><div class="chips">${(f.divisoes||[]).map((dv,j)=>`<span class="tag">${esc(dv)}<button type="button" data-deldiv="${i}:${j}" aria-label="Remover ${esc(dv)}">×</button></span>`).join("")||'<span class="muted small">sem divisão</span>'}</div>
+      <div class="addline"><input data-novadiv="${i}" placeholder="Nova divisão (ex.: 6º período)"><button class="btn ghost sm" type="button" data-adddiv="${i}">Adicionar</button></div></div></div>`});
   h+=`<div><button class="btn ghost sm" type="button" data-act="addfr">+ Frente</button></div></div>`;
 
   h+=`<div class="panel ed"><div class="sec-head"><h2>Disciplinas</h2><span class="muted small">Vezes = quantas vezes por semana. Sem cor própria, usa a da frente.</span></div>`;
   C.disciplinas.forEach((d,i)=>{h+=`<div class="ed-row ed-di" data-di="${i}"><label class="f w2"><span>Nome</span><input data-k="nome" value="${esc(d.nome)}"></label>
       <label class="f"><span>Frente</span><select data-k="frente">${C.frentes.map(f=>opt(f.nome,f.nome,d.frente)).join("")}</select></label>
+      ${divisoesDe(d.frente).length?`<label class="f"><span>Divisão</span><select data-k="divisao">${opt("","(sem divisão)",d.divisao||"")}${divisoesDe(d.frente).map(dv=>opt(dv,dv,d.divisao||"")).join("")}</select></label>`:""}
       <label class="f"><span>Cor</span>${selCor("cd"+i,d.cor,"cor da frente")}</label>
       <label class="f"><span title="Vezes por semana">Vezes</span><input type="number" min="0" max="14" data-k="vezes" value="${vezes(d)}"></label>
       <button type="button" class="x" data-deldi="${i}" ${usados.has(d.nome)?'disabled title="Tem conteúdos desta disciplina"':""} aria-label="Remover disciplina">×</button>
@@ -1124,7 +1130,8 @@ function rAjustes(){
       d.nome=novo;C.horarios.forEach(h=>{if(h.disciplina===velho)h.disciplina=novo});if(filtro.disc===velho)filtro.disc=novo;
       const ms=sessoes.filter(s=>s.disc===velho);ms.forEach(s=>s.disc=novo);
       const mud=conteudos.filter(c=>c.disciplina===velho);mud.forEach(c=>c.disciplina=novo);salvaConfig();rAjustes();if(mud.length)await salvaItens(mud);if(ms.length)await salvaSessoes(ms)};
-    row.querySelector("[data-k=frente]").onchange=e=>{d.frente=e.target.value;salvaConfig();rAjustes()};
+    row.querySelector("[data-k=frente]").onchange=e=>{d.frente=e.target.value;if(!divisoesDe(d.frente).includes(d.divisao))delete d.divisao;salvaConfig();rAjustes()};
+    const selDiv=row.querySelector("[data-k=divisao]");if(selDiv)selDiv.onchange=e=>{if(e.target.value)d.divisao=e.target.value;else delete d.divisao;salvaConfig()};
     row.querySelector("[data-k=revisao]").onchange=e=>{
       if(e.target.checked){d.revisao=true;d.vezesAntes=vezes(d);d.vezes=0;toast(d.nome+": saiu da semana. Está em Conteúdos › Já passei.")}
       else{delete d.revisao;d.vezes=d.vezesAntes||1;delete d.vezesAntes;toast(d.nome+" voltou para a semana ("+d.vezes+"×).")}
@@ -1141,14 +1148,24 @@ function abreItem(id){
   const novo=!id,c=novo?{id:uid("c"),disciplina:filtro.disc||(config.disciplinas[0]||{}).nome||"",origem:config.origens[0]||"",conteudo:"",data:hojeIso()}:clone(byId(id));
   const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`;
   const dt=(k,t)=>`<label class="f"><span>${t}</span><input type="date" name="${k}" value="${esc(c[k]||"")}"></label>`;
-  const discs=config.disciplinas.map(d=>d.nome);if(c.disciplina&&!discs.includes(c.disciplina))discs.push(c.disciplina);
+  /* frente primeiro: a lista de disciplinas mostra só as da frente escolhida,
+     porque pode haver disciplina com o mesmo nome em frentes diferentes */
+  const frentes=config.frentes.map(f=>f.nome);
+  let frenteSel=c.frente||frenteDe(c.disciplina)||filtro.frente||frentes[0]||"";
+  if(frenteSel&&!frentes.includes(frenteSel))frentes.push(frenteSel);
+  let divisaoSel=c.divisao||divisaoDe(c.disciplina)||"";
+  if(divisaoSel&&!divisoesDe(frenteSel).includes(divisaoSel))divisaoSel="";
+  const discsDe=(fr,dv)=>{const ds=config.disciplinas.filter(d=>d.frente===fr&&(!divisoesDe(fr).length||(d.divisao||"")===dv)).map(d=>d.nome);
+    if(c.disciplina&&frenteDe(c.disciplina)===fr&&divisaoDe(c.disciplina)===dv&&!ds.includes(c.disciplina))ds.push(c.disciplina);return ds};
   const ors=[...config.origens];if(c.origem&&!ors.includes(c.origem))ors.push(c.origem);
   const f=$("dlgForm");
   f.innerHTML=`<div class="dlg-h"><h2>${novo?"Novo conteúdo":"Conteúdo"}</h2><button type="button" class="x" data-fechar aria-label="Fechar">×</button></div>
     <div class="calc" id="calcBox"></div>
     <fieldset><legend>O que é</legend>
       <label class="f full"><span>Conteúdo</span><input name="conteudo" required value="${esc(c.conteudo)}" placeholder="Ex.: Sistema límbico"></label>
-      <label class="f"><span>Disciplina</span><select name="disciplina">${discs.map(d=>opt(d,d,c.disciplina)).join("")}</select></label>
+      <label class="f"><span>Frente</span><select name="frente" id="fFrente">${frentes.map(fr=>opt(fr,fr,frenteSel)).join("")}</select></label>
+      <label class="f" id="fDivWrap" ${divisoesDe(frenteSel).length?"":'style="display:none"'}><span>Divisão</span><select name="divisao" id="fDiv">${opt("","(sem divisão)",divisaoSel)}${divisoesDe(frenteSel).map(dv=>opt(dv,dv,divisaoSel)).join("")}</select></label>
+      <label class="f"><span>Disciplina</span><select name="disciplina" id="fDisc">${discsDe(frenteSel,divisaoSel).map(d=>opt(d,d,c.disciplina)).join("")}</select></label>
       <label class="f"><span>Origem</span><select name="origem">${ors.map(o=>opt(o,o,c.origem)).join("")}</select></label>
       ${dt("data","Data da aula / conteúdo")}
     </fieldset>
@@ -1167,7 +1184,16 @@ function abreItem(id){
       ${(()=>{const hs=sessoes.filter(s=>s.cid===c.id);return hs.length?`<span class="muted">Estudado ${hs.length}× · <b class="num">${fmtDur(somaMin(hs))}</b> no total</span>`:""})()}
       ${k.campo?`<button type="button" class="btn sm" id="hojeBtn" style="margin-left:auto">${k.campo==="revLivre"?"Revisei hoje":"Registrar "+esc((CAMPOS_REV.find(x=>x[0]===k.campo)||[,""])[1])+" hoje"}</button>`:""}`;
     const hb=$("hojeBtn");if(hb)hb.onclick=()=>{const el=f.elements[k.campo];if(el){el.value=hojeIso();atualiza()}}};
-  f.oninput=atualiza;atualiza();
+  f.oninput=atualiza;
+  const encheDisc=()=>{const ds=discsDe(frenteSel,divisaoSel);
+    f.elements.disciplina.innerHTML=ds.length?ds.map(d=>opt(d,d,ds[0])).join(""):`<option value="">(nenhuma disciplina aqui)</option>`};
+  f.elements.frente.onchange=()=>{frenteSel=f.elements.frente.value;divisaoSel="";
+    const dvs=divisoesDe(frenteSel);
+    $("fDivWrap").style.display=dvs.length?"":"none";
+    f.elements.divisao.innerHTML=opt("","(sem divisão)","")+dvs.map(dv=>opt(dv,dv,"")).join("");
+    encheDisc();atualiza()};
+  f.elements.divisao.onchange=()=>{divisaoSel=f.elements.divisao.value;encheDisc();atualiza()};
+  atualiza();
   f.querySelectorAll("[data-fechar]").forEach(b=>b.onclick=()=>$("dlg").close());
   const del=$("delBtn");if(del)del.onclick=async()=>{if(del.dataset.ok!=="1"){del.dataset.ok="1";del.textContent="Toque de novo para excluir";return}
     const antes=byId(id);conteudos=conteudos.filter(x=>x.id!==id);$("dlg").close();render();await apagaItem(id);
@@ -1218,6 +1244,11 @@ document.addEventListener("click",async e=>{
   if(t.dataset.verdisc){const r=soRev(t.dataset.verdisc);filtro={q:"",frente:"",disc:t.dataset.verdisc,status:r?"":t.dataset.verst,modo:r?"rev":"estudo"};tab="conteudos";window.scrollTo(0,0);render();return}
   if(t.dataset.modo){filtro={...filtro,modo:t.dataset.modo,disc:"",status:t.dataset.modo==="rev"?"":"pendentes"};rConteudos();return}
   if(t.dataset.delfr){config.frentes.splice(+t.dataset.delfr,1);salvaConfig();rAjustes();return}
+  if(t.dataset.adddiv!=null){const f=config.frentes[+t.dataset.adddiv],inp=document.querySelector(`[data-novadiv="${t.dataset.adddiv}"]`),v=inp?inp.value.trim():"";
+    if(f&&v){f.divisoes=f.divisoes||[];if(!f.divisoes.includes(v))f.divisoes.push(v);salvaConfig()}rAjustes();return}
+  if(t.dataset.deldiv){const [i,j]=t.dataset.deldiv.split(":").map(Number),f=config.frentes[i];
+    if(f&&f.divisoes){const dv=f.divisoes[j];f.divisoes.splice(j,1);
+      config.disciplinas.forEach(d=>{if(d.frente===f.nome&&d.divisao===dv)delete d.divisao});salvaConfig()}rAjustes();return}
   if(t.dataset.deldi){config.disciplinas.splice(+t.dataset.deldi,1);salvaConfig();rAjustes();return}
   if(t.dataset.delor){config.origens.splice(+t.dataset.delor,1);salvaConfig();rAjustes();return}
   const a=t.dataset.act;
